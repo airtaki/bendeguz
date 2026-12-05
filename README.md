@@ -64,15 +64,18 @@ src/
   llm/
     client.ts             createLlm: one complete() for both providers
     agent.ts              createAgent: the conversation and the tool-call loop
+    history.ts            trimHistory: forgets the oldest turns beyond a budget
   tools/
     define.ts             defineTool, executeTool, JSON schemas for the model
     index.ts              the tool registry
     *.tool.ts             the tools
-  integrations/wizsla/
-    client.ts             typed client for the lights API
-    rooms.ts              free-form (Hungarian) room name resolution
+  integrations/
+    open-meteo.ts         geocoding and current weather
+    wizsla/
+      client.ts           typed client for the lights API
+      rooms.ts            free-form (Hungarian) room name resolution
   libs/
-    http.lib.ts           fetch that fails loudly, with a timeout
+    http.lib.ts           fetch with a timeout that validates every response
     log.lib.ts            trace output on stderr
 personas/
   proxima.md              the persona: sent as the system prompt to every model
@@ -85,6 +88,8 @@ model with the tool definitions. If the model asks for tools, they run, their
 results go back to the model, and it is asked again – until it answers in
 text, or after 8 rounds at most. If a round fails (say the LLM server is
 down), its messages are dropped, so the conversation is not left half-written.
+After each answer, the oldest turns are forgotten if the conversation has grown
+beyond its budget.
 
 ## Design decisions
 
@@ -114,6 +119,12 @@ unknown tool, malformed JSON, an invalid argument or a failing API call comes
 back to the model as a readable message, so it can correct its call or explain
 the problem. Invalid arguments list every failing field.
 
+**Every boundary is validated.** zod checks what comes in at each edge, not
+only the model's tool arguments: the settings at startup, and every response
+from an external API. `fetchJson` takes a schema and returns its inferred
+type, so there is no `any` in between, and a changed API fails with a clear
+"unexpected response" error instead of an `undefined` deep inside a tool.
+
 **A composition root instead of globals.** Modules do not read the environment
 or create clients on import. `main.ts` builds the configuration, the clients
 and the tools, and passes them in. That is what makes the agent testable with
@@ -131,6 +142,16 @@ keys. Bendegúz uses one `control` key, because its only Wizsla tool needs to
 both read rooms and switch lights. The client takes its key as a parameter, so
 a future read-only tool (e.g. "are the lights on?") can get a `read` key of
 its own – then a prompt-injected model could not switch anything through it.
+
+**Forgetting whole turns, measured in characters.** A local model has an 8k
+context window, and without a limit Ollama would silently cut what does not
+fit. So the agent keeps about 12,000 characters of conversation and forgets
+the oldest turns beyond that – whole turns only, because a tool result without
+the call that asked for it is rejected by the API. The size is counted in
+characters of the JSON sent, not in tokens: a tokenizer differs per model and
+would be one more dependency, while a character budget is predictable and
+close enough. The system prompt is not part of the history, so it is never
+forgotten.
 
 **Hungarian room names without a stemmer.** Hungarian adds suffixes to nouns
 ("háló" → "hálóban", "hálóból"). Instead of a stemming library, room names are
@@ -194,8 +215,9 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
 
 - The persona was tuned on the local Qwen model. The cloud model follows the
   same text, but sounds noticeably different.
-- The conversation grows without limit; a long session can outgrow the local
-  model's context window.
+- Old turns are forgotten, not summarised: Proxima does not remember what was
+  said a dozen questions ago. A single turn with many large tool results can
+  still outgrow the local model's context window on its own.
 - Answers are not streamed, and it is a single-user command-line program.
 
 ## License

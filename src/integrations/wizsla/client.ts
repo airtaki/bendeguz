@@ -1,8 +1,35 @@
+import { z } from "zod";
 import { fetchJson } from "../../libs/http.lib";
 
-// Types follow the Wizsla OpenAPI spec (GET /docs-json); only the fields used here.
+// Schemas follow the Wizsla OpenAPI spec (GET /docs-json). They cover only the
+// fields used here; the types are inferred from them, so the two cannot drift.
 
-export type Room = { id: number; name: string; slug: string };
+const roomSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  slug: z.string(),
+});
+
+/** Response of PATCH /rooms/{ref}/state (GroupCommandResultDto). */
+const groupCommandResultSchema = z.object({
+  summary: z.object({
+    bulbs: z.number(),
+    ok: z.number(),
+    offline: z.number(),
+    unsupported: z.number(),
+    failed: z.number(),
+  }),
+  results: z.array(
+    z.object({
+      status: z.enum(["ok", "offline", "unsupported", "failed"]),
+      error: z.string().optional(),
+      bulb: z.object({ name: z.string() }),
+    }),
+  ),
+});
+
+export type Room = z.infer<typeof roomSchema>;
+export type GroupCommandResult = z.infer<typeof groupCommandResultSchema>;
 
 /** Request body of PATCH /rooms/{ref}/state (LightCommandDto). */
 export type LightCommand = {
@@ -11,22 +38,6 @@ export type LightCommand = {
   colorTemp?: number;
   color?: string;
   scene?: string;
-};
-
-/** Response of PATCH /rooms/{ref}/state (GroupCommandResultDto). */
-export type GroupCommandResult = {
-  summary: {
-    bulbs: number;
-    ok: number;
-    offline: number;
-    unsupported: number;
-    failed: number;
-  };
-  results: {
-    status: "ok" | "offline" | "unsupported" | "failed";
-    error?: string;
-    bulb: { name: string };
-  }[];
 };
 
 export type WizslaConfig = { baseUrl: string; apiKey: string };
@@ -53,8 +64,12 @@ export function createWizslaClient({
 }: WizslaConfig): WizslaClient {
   const base = baseUrl.replace(/\/+$/, "");
 
-  const request = <T>(path: string, init: RequestInit = {}) =>
-    fetchJson<T>(`${base}${path}`, {
+  const request = <S extends z.ZodType>(
+    path: string,
+    schema: S,
+    init: RequestInit = {},
+  ) =>
+    fetchJson(`${base}${path}`, schema, {
       ...init,
       headers: {
         "X-API-Key": apiKey,
@@ -64,11 +79,12 @@ export function createWizslaClient({
     });
 
   return {
-    listRooms: () => request<Room[]>("/rooms"),
+    listRooms: () => request("/rooms", z.array(roomSchema)),
     setRoomState: (room, command) =>
-      request<GroupCommandResult>(`/rooms/${encodeURIComponent(room)}/state`, {
-        method: "PATCH",
-        body: JSON.stringify(command),
-      }),
+      request(
+        `/rooms/${encodeURIComponent(room)}/state`,
+        groupCommandResultSchema,
+        { method: "PATCH", body: JSON.stringify(command) },
+      ),
   };
 }

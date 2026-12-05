@@ -5,6 +5,7 @@ import type {
   ChatCompletionMessageParam,
 } from "openai/resources/chat/completions";
 import { defineTool } from "../tools/define";
+import { trace } from "../libs/log.lib";
 import { createAgent } from "./agent";
 import type { Llm } from "./client";
 
@@ -200,5 +201,37 @@ describe("createAgent with a system prompt", () => {
       answer("A"),
       { role: "user", content: "második" },
     ]);
+  });
+});
+
+describe("createAgent with a history budget", () => {
+  it("forgets the oldest turns, keeping the system prompt first", async () => {
+    const { llm, requests } = scriptedLlm(
+      answer("A"),
+      toolCalls(["note", { text: "x".repeat(300) }]),
+      answer("B"),
+      answer("C"),
+      answer("D"),
+    );
+    const agent = createAgent({
+      llm,
+      tools: [note],
+      systemPrompt: "Te Proxima vagy.",
+      historyBudgetChars: 200,
+    });
+
+    await agent.ask("első");
+    await agent.ask("második"); // a large turn, over the budget on its own
+    await agent.ask("harmadik");
+    await agent.ask("negyedik");
+
+    expect(lastRequest(requests)).toEqual([
+      { role: "system", content: "Te Proxima vagy." },
+      { role: "user", content: "harmadik" },
+      answer("C"),
+      { role: "user", content: "negyedik" },
+    ]);
+    // Trimmed after every turn, so one turn goes at a time.
+    expect(trace).toHaveBeenCalledWith("History: forgot 1 old turn");
   });
 });

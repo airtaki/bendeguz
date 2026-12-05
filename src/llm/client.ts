@@ -33,7 +33,8 @@ type LlmParams = Partial<
 /**
  * Connects to the configured provider through its OpenAI-compatible API.
  * Sampling parameters: for Ollama they live in the model's Modelfile
- * (ollama/*.Modelfile), so none are sent; OpenAI gets them here.
+ * (ollama/*.Modelfile), so none are sent, and local models keep their default
+ * thinking mode; OpenAI gets them here, with thinking turned off.
  */
 export function createLlm(config: LlmConfig): Llm {
   const { client, params } =

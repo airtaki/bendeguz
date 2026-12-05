@@ -3,6 +3,11 @@ import type { ChatCompletionTool } from "openai/resources/chat/completions";
 
 const maxResultChars = 4000;
 
+/**
+ * A tool with its argument type erased, so tools of different types fit in
+ * one registry. `defineTool` checks `run` against `schema` when the tool is
+ * written; `executeTool` only calls `run` with what `schema` has parsed.
+ */
 export type AnyTool = {
   name: string;
   description: string;
