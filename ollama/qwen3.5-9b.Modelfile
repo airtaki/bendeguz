@@ -1,0 +1,19 @@
+# Runtime settings of the local Qwen 3.5 9B model, without a persona: the
+# persona (personas/*.md) is sent by the app as the system prompt.
+#
+#   ollama create bendeguz-qwen -f ollama/qwen3.5-9b.Modelfile
+#
+# These parameters live here because Ollama's OpenAI-compatible API cannot set
+# num_ctx, top_k or min_p per request.
+
+FROM qwen3.5:9b
+
+# Qwen's recommendation for non-thinking, general use: temperature 0.7,
+# top_p 0.8, top_k 20, presence_penalty 1.5. Slightly looser here for the
+# persona, but not so loose that the 9B model's Hungarian grammar falls apart.
+PARAMETER temperature 0.75
+PARAMETER top_p 0.85
+PARAMETER top_k 20
+PARAMETER min_p 0
+PARAMETER presence_penalty 1.1
+PARAMETER num_ctx 8192

@@ -1,0 +1,126 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { loadConfig } from "./config";
+
+const dir = mkdtempSync(join(tmpdir(), "bendeguz-config-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+let fileNo = 0;
+/** Writes an env file with the given lines and returns its path. */
+const envFile = (...lines: string[]) => {
+  const path = join(dir, `${++fileNo}.env`);
+  writeFileSync(path, lines.join("\n"));
+  return path;
+};
+const noFile = join(dir, "does-not-exist.env");
+
+const wizsla = { WIZSLA_URL: "https://wizsla.test", WIZSLA_API_KEY: "wk" };
+
+/** The error message of a failing loadConfig call. */
+const errorOf = (...args: Parameters<typeof loadConfig>) => {
+  try {
+    loadConfig(...args);
+  } catch (e) {
+    return (e as Error).message;
+  }
+  throw new Error("loadConfig did not throw");
+};
+
+describe("loadConfig", () => {
+  it("defaults to the local Ollama model", () => {
+    expect(loadConfig({ env: wizsla, envFile: noFile })).toEqual({
+      llm: {
+        provider: "ollama",
+        baseUrl: "http://localhost:11434/v1",
+        model: "bendeguz-qwen",
+      },
+      wizsla: { baseUrl: "https://wizsla.test", apiKey: "wk" },
+    });
+  });
+
+  it("configures OpenAI with its key and default model", () => {
+    const env = { ...wizsla, LLM_PROVIDER: "openai", OPENAI_API_KEY: "ok" };
+    expect(loadConfig({ env, envFile: noFile }).llm).toEqual({
+      provider: "openai",
+      apiKey: "ok",
+      model: "gpt-6-luna",
+    });
+  });
+
+  it("reads the env file", () => {
+    const file = envFile(
+      "WIZSLA_URL=https://from-file.test",
+      "WIZSLA_API_KEY=file-key",
+      "LLM_MODEL=qwen3.5:9b",
+    );
+    const config = loadConfig({ env: {}, envFile: file });
+    expect(config.wizsla).toEqual({
+      baseUrl: "https://from-file.test",
+      apiKey: "file-key",
+    });
+    expect(config.llm.model).toBe("qwen3.5:9b");
+  });
+
+  it("lets the environment override the env file", () => {
+    const file = envFile(
+      "LLM_PROVIDER=openai",
+      "WIZSLA_URL=https://from-file.test",
+      "WIZSLA_API_KEY=file-key",
+    );
+    const config = loadConfig({
+      env: { LLM_PROVIDER: "ollama" },
+      envFile: file,
+    });
+    expect(config.llm.provider).toBe("ollama");
+  });
+
+  it("treats an empty value as not set", () => {
+    const env = { ...wizsla, LLM_MODEL: "", LOCAL_LLM_URL: "" };
+    expect(loadConfig({ env, envFile: noFile }).llm).toMatchObject({
+      baseUrl: "http://localhost:11434/v1",
+      model: "bendeguz-qwen",
+    });
+  });
+
+  it("requires an OpenAI key for the openai provider", () => {
+    const env = { ...wizsla, LLM_PROVIDER: "openai" };
+    expect(errorOf({ env, envFile: noFile })).toBe(
+      "✖ is required when LLM_PROVIDER=openai\n  → at OPENAI_API_KEY",
+    );
+  });
+
+  it("leaves Wizsla out when it is not configured", () => {
+    expect(loadConfig({ env: {}, envFile: noFile })).not.toHaveProperty(
+      "wizsla",
+    );
+  });
+
+  it.each([
+    [{ WIZSLA_URL: "https://wizsla.test" }, "WIZSLA_API_KEY"],
+    [{ WIZSLA_API_KEY: "wk" }, "WIZSLA_URL"],
+  ])("rejects half a Wizsla configuration: %j", (env, missing) => {
+    expect(errorOf({ env, envFile: noFile })).toMatch(
+      new RegExp(`is required when WIZSLA_\\w+ is set\\n  → at ${missing}`),
+    );
+  });
+
+  it("reports every problem at once", () => {
+    const env = {
+      LLM_PROVIDER: "gemini",
+      LOCAL_LLM_URL: "not a url",
+      WIZSLA_URL: "not a url either",
+    };
+    const message = errorOf({ env, envFile: noFile });
+    for (const field of [
+      "LLM_PROVIDER",
+      "LOCAL_LLM_URL",
+      "WIZSLA_URL",
+      "WIZSLA_API_KEY",
+    ]) {
+      expect(message).toContain(`→ at ${field}`);
+    }
+    expect(message).toContain("must be a valid URL");
+  });
+});

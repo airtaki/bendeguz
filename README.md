@@ -1,2 +1,204 @@
-# bendeuz
-Bendegúz is a local-first personal AI agent that speaks Hungarian. TypeScript tool-calling agent on Ollama/OpenAI, controlling my smart home and more. Named after my first PC program, written in dBase in 1994.
+# Bendegúz
+
+[![CI](https://github.com/airtaki/bendeguz/actions/workflows/ci.yml/badge.svg)](https://github.com/airtaki/bendeguz/actions/workflows/ci.yml)
+
+Bendegúz is a local-first personal AI agent that speaks Hungarian. It is a
+small TypeScript tool-calling agent that runs on a local model through
+[Ollama](https://ollama.com) or on OpenAI, and controls my smart home lights
+through [Wizsla](https://github.com/airtaki/wizsla), my own REST API for Wiz
+bulbs.
+
+It talks as Proxima: a curious, warm and playful persona, the same on every
+model. Bendegúz itself is named after my first PC program, written in dBase in 1994.
+
+## What it can do
+
+| Tool                   | What it does                                                          |
+| ---------------------- | --------------------------------------------------------------------- |
+| `calculate`            | Evaluates a math expression precisely ([math.js](https://mathjs.org)) |
+| `get_current_datetime` | Local date, time, weekday and time zone                               |
+| `geocode_city`         | Coordinates of a city ([Open-Meteo](https://open-meteo.com))          |
+| `get_weather`          | Current weather at given coordinates (Open-Meteo)                     |
+| `light_control`        | Switches the lights of a room, sets brightness, colour, scene         |
+
+A session, with the tool calls traced in grey on stderr:
+
+```
+> Milyen idő van most Budapesten?
+→ geocode_city {"city":"Budapest"}
+← {"name":"Budapest","country":"Hungary","latitude":47.49835,"longitude":19.04045}
+→ get_weather {"latitude":47.49835,"longitude":19.04045}
+← {"time":"2026-12-05T20:15","interval":900,"temperature":-0.6,"windspeed":6.5,…}
+
+Budapesten most derült az idő, a hőmérséklet −0,6 °C, a szél pedig 6,5 km/h körüli.
+```
+
+_("What is the weather like in Budapest now?" – "Clear sky in Budapest, −0.6 °C,
+with a wind of about 6.5 km/h.")_
+
+Room names are understood the way people say them in Hungarian:
+"kapcsold fel a lámpát a **hálóban**" ("turn on the light in the bedroom")
+finds the `bedroom` room.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  main["main.ts<br/>(composition root, REPL)"] --> config["config.ts<br/>env + .env, validated"]
+  main --> llm["llm/client.ts<br/>createLlm"]
+  main --> wizsla["integrations/wizsla<br/>createWizslaClient"]
+  main --> tools["tools/index.ts<br/>createTools"]
+  main --> agent["llm/agent.ts<br/>createAgent"]
+  tools --> wizsla
+  agent --> llm
+  agent --> exec["tools/define.ts<br/>executeTool"]
+  llm --> providers[("OpenAI / Ollama<br/>OpenAI-compatible API")]
+  wizsla --> api[("Wizsla REST API")]
+```
+
+```
+src/
+  main.ts                 wires everything together and runs the prompt loop
+  config.ts               reads and validates the settings
+  persona.ts              loads a persona from personas/
+  llm/
+    client.ts             createLlm: one complete() for both providers
+    agent.ts              createAgent: the conversation and the tool-call loop
+  tools/
+    define.ts             defineTool, executeTool, JSON schemas for the model
+    index.ts              the tool registry
+    *.tool.ts             the tools
+  integrations/wizsla/
+    client.ts             typed client for the lights API
+    rooms.ts              free-form (Hungarian) room name resolution
+  libs/
+    http.lib.ts           fetch that fails loudly, with a timeout
+    log.lib.ts            trace output on stderr
+personas/
+  proxima.md              the persona: sent as the system prompt to every model
+ollama/
+  qwen3.5-9b.Modelfile    runtime settings of a local model, without a persona
+```
+
+**The agent loop.** Each question is added to the conversation and sent to the
+model with the tool definitions. If the model asks for tools, they run, their
+results go back to the model, and it is asked again – until it answers in
+text, or after 8 rounds at most. If a round fails (say the LLM server is
+down), its messages are dropped, so the conversation is not left half-written.
+
+## Design decisions
+
+**One code path for local and cloud models.** Ollama serves an
+OpenAI-compatible API, so both providers use the official `openai` SDK. The
+difference is reduced to configuration: base URL, key, model and request
+parameters. The agent only sees `llm.complete({ messages, tools })`.
+
+**One persona for every model, runtime settings per model.** Who the agent is
+does not depend on the model: the persona is a Markdown file the app sends as
+the system prompt, to a local model and to OpenAI alike. How a local model runs
+does depend on it – Qwen and Gemma want different sampling parameters – so
+those live in one Modelfile per base model, which also sets what Ollama's
+OpenAI-compatible API cannot (`num_ctx`, `top_k`, `min_p`). Trying another
+local model means adding a Modelfile, not copying the persona. The persona's
+style examples are part of the system prompt, not few-shot `MESSAGE`s: Ollama
+sends those as real conversation history, and the model then "remembered"
+questions nobody had asked.
+
+**The tool schema is the single source of truth.** Each tool declares its
+arguments once, as a [zod](https://zod.dev) schema. It validates the model's
+arguments at run time, gives the tool typed arguments, and is turned into the
+JSON schema the model sees.
+
+**Tool errors are answers, not exceptions.** `executeTool` never throws: an
+unknown tool, malformed JSON, an invalid argument or a failing API call comes
+back to the model as a readable message, so it can correct its call or explain
+the problem. Invalid arguments list every failing field.
+
+**A composition root instead of globals.** Modules do not read the environment
+or create clients on import. `main.ts` builds the configuration, the clients
+and the tools, and passes them in. That is what makes the agent testable with
+a scripted fake model and the light tool with a fake API client, without
+network access.
+
+**Configuration fails fast and completely.** Settings come from the
+environment, falling back to `.env`, and are validated at startup with zod:
+every problem is reported at once, not one per restart. `process.env` itself
+is never modified. Wizsla is optional: without it the light tool is simply not
+offered to the model.
+
+**Least privilege, when it pays off.** Wizsla has `read`, `control` and `admin`
+keys. Bendegúz uses one `control` key, because its only Wizsla tool needs to
+both read rooms and switch lights. The client takes its key as a parameter, so
+a future read-only tool (e.g. "are the lights on?") can get a `read` key of
+its own – then a prompt-injected model could not switch anything through it.
+
+**Hungarian room names without a stemmer.** Hungarian adds suffixes to nouns
+("háló" → "hálóban", "hálóból"). Instead of a stemming library, room names are
+normalised (lowercase, no accents) and matched as prefixes at every word
+start, the longest match winning. It is small, predictable and well tested.
+
+**Answers on stdout, traces on stderr.** Tool calls are traced in grey on
+stderr, so `npm run agent 2>/dev/null` shows only the conversation.
+
+## Getting started
+
+Requirements: Node.js 24+, and either [Ollama](https://ollama.com) or an
+OpenAI API key.
+
+```bash
+npm ci
+cp .env.example .env
+```
+
+**Local model (default).** Create the `bendeguz-qwen` model from its
+Modelfile:
+
+```bash
+ollama pull qwen3.5:9b
+ollama create bendeguz-qwen -f ollama/qwen3.5-9b.Modelfile
+```
+
+Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
+`.env`, or add a Modelfile for it under `ollama/`.
+
+**OpenAI.** Set `LLM_PROVIDER=openai` and `OPENAI_API_KEY` in `.env`.
+
+**Lights (optional).** Set `WIZSLA_URL` and `WIZSLA_API_KEY` to a running
+[Wizsla](https://github.com/airtaki/wizsla) server.
+
+Then start a conversation (an empty line exits):
+
+```bash
+npm run agent
+```
+
+Variables set in the shell override `.env`, so switching providers for one
+run is:
+
+```bash
+LLM_PROVIDER=ollama npm run agent
+```
+
+## Development
+
+```bash
+npm run check        # type check, formatting check and tests – the same as CI
+npm run test:watch   # tests in watch mode
+npm run format       # format everything with Prettier
+```
+
+The tests use [Vitest](https://vitest.dev) and need no network, model or API
+key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
+
+## Limitations and next steps
+
+- The persona was tuned on the local Qwen model. The cloud model follows the
+  same text, but sounds noticeably different.
+- The conversation grows without limit; a long session can outgrow the local
+  model's context window.
+- Answers are not streamed, and it is a single-user command-line program.
+
+## License
+
+Unlicensed: all rights reserved. The code is public to read, not licensed for
+reuse.
