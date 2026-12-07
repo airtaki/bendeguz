@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { z } from "zod";
+import type { TavilyConfig } from "./integrations/tavily";
 import type { WizslaConfig } from "./integrations/wizsla/client";
 import { providers, type LlmConfig } from "./llm/client";
 
@@ -8,6 +9,8 @@ export type Config = {
   llm: LlmConfig;
   /** Missing when Wizsla is not configured: the light tool is then left out. */
   wizsla?: WizslaConfig;
+  /** Missing when Tavily is not configured: web search is then left out. */
+  tavily?: TavilyConfig;
 };
 
 const defaultModels = {
@@ -30,6 +33,7 @@ const envSchema = z
     LOCAL_LLM_URL: optional(url.default(defaultOllamaUrl)),
     WIZSLA_URL: optional(url.optional()),
     WIZSLA_API_KEY: optional(z.string().optional()),
+    TAVILY_API_KEY: optional(z.string().optional()),
   })
   .superRefine(
     (env, ctx) => {
@@ -94,7 +98,9 @@ export function loadConfig({
       ? { baseUrl: e.WIZSLA_URL, apiKey: e.WIZSLA_API_KEY }
       : undefined;
 
-  return { llm, ...(wizsla && { wizsla }) };
+  const tavily = e.TAVILY_API_KEY ? { apiKey: e.TAVILY_API_KEY } : undefined;
+
+  return { llm, ...(wizsla && { wizsla }), ...(tavily && { tavily }) };
 }
 
 /** The variables in an env file, or none if there is no such file. */

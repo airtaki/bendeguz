@@ -91,6 +91,19 @@ describe("loadConfig", () => {
     );
   });
 
+  it("configures Tavily when its key is set", () => {
+    const env = { TAVILY_API_KEY: "tk" };
+    expect(loadConfig({ env, envFile: noFile }).tavily).toEqual({
+      apiKey: "tk",
+    });
+  });
+
+  it("leaves Tavily out when it is not configured", () => {
+    expect(loadConfig({ env: {}, envFile: noFile })).not.toHaveProperty(
+      "tavily",
+    );
+  });
+
   it("leaves Wizsla out when it is not configured", () => {
     expect(loadConfig({ env: {}, envFile: noFile })).not.toHaveProperty(
       "wizsla",

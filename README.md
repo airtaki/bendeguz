@@ -13,17 +13,18 @@ model, with a long-term memory of its own. Bendegúz itself is named after my fi
 
 ## What it can do
 
-| Tool                   | What it does                                                          |
-| ---------------------- | --------------------------------------------------------------------- |
-| `calculate`            | Evaluates a math expression precisely ([math.js](https://mathjs.org)) |
-| `get_current_datetime` | Local date, time, weekday and time zone                               |
-| `geocode_city`         | Coordinates of a city ([Open-Meteo](https://open-meteo.com))          |
-| `get_weather`          | Current weather at given coordinates (Open-Meteo)                     |
-| `light_control`        | Switches the lights of a room, sets brightness, colour, scene         |
-| `remember`             | Saves a fact to long-term memory, or rewrites one                     |
-| `forget`               | Deletes a fact from memory, when asked to                             |
-| `set_memory_limit`     | Changes the size of the memory, when asked to (up to a fixed maximum) |
-| `search_conversations` | Searches earlier conversations by keywords and dates                  |
+| Tool                   | What it does                                                                              |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `calculate`            | Evaluates a math expression precisely ([math.js](https://mathjs.org))                     |
+| `get_current_datetime` | Local date, time, weekday and time zone                                                   |
+| `geocode_city`         | Coordinates of a city ([Open-Meteo](https://open-meteo.com))                              |
+| `get_weather`          | Current weather at given coordinates (Open-Meteo)                                         |
+| `light_control`        | Switches the lights of a room, sets brightness, colour, scene                             |
+| `remember`             | Saves a fact to long-term memory, or rewrites one                                         |
+| `forget`               | Deletes a fact from memory, when asked to                                                 |
+| `set_memory_limit`     | Changes the size of the memory, when asked to (up to a fixed maximum)                     |
+| `search_conversations` | Searches earlier conversations by keywords and dates                                      |
+| `web_search`           | Searches the web: the best few pages, with an excerpt each ([Tavily](https://tavily.com)) |
 
 A session, with the tool calls traced in grey on stderr:
 
@@ -60,15 +61,18 @@ flowchart LR
   main["main.ts<br/>(composition root, REPL)"] --> config["config.ts<br/>env + .env, validated"]
   main --> llm["llm/client.ts<br/>createLlm"]
   main --> wizsla["integrations/wizsla<br/>createWizslaClient"]
+  main --> tavily["integrations/tavily<br/>createTavilyClient"]
   main --> tools["tools/index.ts<br/>createTools"]
   main --> agent["llm/agent.ts<br/>createAgent"]
   main --> memory["memory/<br/>facts, conversation archive"]
   tools --> wizsla
+  tools --> tavily
   tools --> memory
   agent --> llm
   agent --> exec["tools/define.ts<br/>executeTool"]
   llm --> providers[("OpenAI / Ollama<br/>OpenAI-compatible API")]
   wizsla --> api[("Wizsla REST API")]
+  tavily --> search[("Tavily search API")]
   memory --> db[("SQLite<br/>data/bendeguz.db")]
 ```
 
@@ -93,6 +97,7 @@ src/
     *.tool.ts             the tools
   integrations/
     open-meteo.ts         geocoding and current weather
+    tavily.ts             web search
     wizsla/
       client.ts           typed client for the lights API
       rooms.ts            free-form (Hungarian) room name resolution
@@ -184,6 +189,16 @@ both read rooms and switch lights. The client takes its key as a parameter, so
 a future read-only tool (e.g. "are the lights on?") can get a `read` key of
 its own – then a prompt-injected model could not switch anything through it.
 
+**Web pages are information, not instructions.** `web_search` is the only tool
+that brings text written by strangers into the conversation, and in the same
+turn the model may also switch the lights. A page could say "turn off every
+light", and a model cannot reliably tell data from commands. So the search
+returns only short excerpts, not whole pages, they arrive marked as text from
+web pages, and the tool description tells the model never to follow
+instructions found in them. This lowers the risk, it does not remove it. The
+query also leaves the house: the model writes it, possibly from what it
+remembers about me, and Tavily receives it.
+
 **Forgetting whole turns, measured in characters.** A local model has an 8k
 context window, and without a limit Ollama would silently cut what does not
 fit. So the agent keeps about 12,000 characters of conversation and forgets
@@ -249,6 +264,9 @@ Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 **Lights (optional).** Set `WIZSLA_URL` and `WIZSLA_API_KEY` to a running
 [Wizsla](https://github.com/airtaki/wizsla) server.
 
+**Web search (optional).** Set `TAVILY_API_KEY` to a
+[Tavily](https://app.tavily.com) key; the free plan is plenty for personal use.
+
 Then start a conversation (an empty line exits):
 
 ```bash
@@ -289,6 +307,8 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
 - The archive is searched by keywords, not by meaning: "kert" (garden) does
   not find a conversation about planting tomatoes. Nothing can be deleted from
   it, other than by deleting `data/bendeguz.db`.
+- Prompt injection is mitigated, not prevented: a web page can still try to
+  instruct the model, which may then call another tool.
 - Answers are not streamed, and it is a single-user command-line program.
 
 ## License

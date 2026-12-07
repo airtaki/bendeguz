@@ -1,3 +1,4 @@
+import type { TavilyClient } from "../integrations/tavily";
 import type { WizslaClient } from "../integrations/wizsla/client";
 import type { ConversationArchive } from "../memory/archive";
 import type { FactStore } from "../memory/facts";
@@ -9,6 +10,7 @@ import { geocodeCity } from "./geocode.tool";
 import { createLightControlTool } from "./lights.tool";
 import { createMemoryTools } from "./memory.tool";
 import { getWeather } from "./weather.tool";
+import { createWebSearchTool } from "./web-search.tool";
 
 /**
  * Every tool the agent can use, wired to the services they need. A tool whose
@@ -17,10 +19,12 @@ import { getWeather } from "./weather.tool";
 export function createTools({
   facts,
   archive,
+  tavily,
   wizsla,
 }: {
   facts: FactStore;
   archive: ConversationArchive;
+  tavily?: TavilyClient;
   wizsla?: WizslaClient;
 }): AnyTool[] {
   return [
@@ -30,6 +34,7 @@ export function createTools({
     getDateTime,
     ...createMemoryTools(facts),
     createArchiveSearchTool(archive),
+    ...(tavily ? [createWebSearchTool(tavily)] : []),
     ...(wizsla ? [createLightControlTool(wizsla)] : []),
   ];
 }
