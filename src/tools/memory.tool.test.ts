@@ -16,17 +16,20 @@ beforeEach(() => {
 
 describe("memory tools", () => {
   it("remember saves a trimmed fact and reports the usage", async () => {
-    expect(await call("remember", { text: "  Taki szereti a kéket. " })).toBe(
-      "Remembered as [1]. Memory: 21 / 2000 characters.",
-    );
-    expect(facts.list()[0].text).toBe("Taki szereti a kéket.");
+    expect(
+      await call("remember", { text: "  A felhasználó szereti a kéket. " }),
+    ).toBe("Remembered as [1]. Memory: 30 / 2000 characters.");
+    expect(facts.list()[0].text).toBe("A felhasználó szereti a kéket.");
   });
 
   it("remember with replaces rewrites a fact", async () => {
-    await call("remember", { text: "Taki szereti a kéket." });
+    await call("remember", { text: "A felhasználó szereti a kéket." });
     expect(
-      await call("remember", { text: "Taki szereti a zöldet.", replaces: 1 }),
-    ).toBe("Updated as [1]. Memory: 22 / 2000 characters.");
+      await call("remember", {
+        text: "A felhasználó szereti a zöldet.",
+        replaces: 1,
+      }),
+    ).toBe("Updated as [1]. Memory: 31 / 2000 characters.");
   });
 
   it("remember refuses an empty fact", async () => {

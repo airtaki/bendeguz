@@ -8,15 +8,15 @@ describe("memoryPrompt", () => {
   it("lists every fact with its id and local date, and the usage", () => {
     const at = new Date("2026-12-07T10:00:00Z");
     const facts = createFactStore(openDatabase(":memory:"), { now: () => at });
-    facts.remember("Taki kedvenc színe a kék.");
-    facts.remember("Taki szombaton nagybevásárlást tervez.");
+    facts.remember("A felhasználó kedvenc színe a kék.");
+    facts.remember("A felhasználó szombaton nagybevásárlást tervez.");
 
     const prompt = memoryPrompt(facts);
-    expect(prompt).toContain(`Used: 63 / 2000 characters.`);
+    expect(prompt).toContain(`Used: 81 / 2000 characters.`);
     expect(prompt).toMatch(
       new RegExp(
-        `\\[1\\] ${localDate(at)}: Taki kedvenc színe a kék\\.\n` +
-          `\\[2\\] ${localDate(at)}: Taki szombaton nagybevásárlást tervez\\.$`,
+        `\\[1\\] ${localDate(at)}: A felhasználó kedvenc színe a kék\\.\n` +
+          `\\[2\\] ${localDate(at)}: A felhasználó szombaton nagybevásárlást tervez\\.$`,
       ),
     );
   });

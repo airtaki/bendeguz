@@ -25,32 +25,32 @@ describe("createFactStore", () => {
   });
 
   it("remembers facts in order, with their time, and counts their size", () => {
-    facts.remember("Taki kedvenc színe a kék.");
+    facts.remember("A felhasználó kedvenc színe a kék.");
     facts.remember("A konyhai izzók neve Nokedli és Pörkölt.");
 
     expect(facts.list()).toEqual([
       {
         id: 1,
-        text: "Taki kedvenc színe a kék.",
+        text: "A felhasználó kedvenc színe a kék.",
         createdAt: localIso(clock),
         updatedAt: localIso(clock),
       },
       expect.objectContaining({ id: 2 }),
     ]);
     expect(facts.usage().used).toBe(
-      "Taki kedvenc színe a kék.".length +
+      "A felhasználó kedvenc színe a kék.".length +
         "A konyhai izzók neve Nokedli és Pörkölt.".length,
     );
   });
 
   it("rewrites a fact in place, keeping when it was first saved", () => {
-    facts.remember("Taki kedvenc színe a kék.");
+    facts.remember("A felhasználó kedvenc színe a kék.");
     const saved = clock;
     clock = new Date("2026-12-08T10:00:00Z");
 
-    expect(facts.remember("Taki kedvenc színe a zöld.", 1)).toEqual({
+    expect(facts.remember("A felhasználó kedvenc színe a zöld.", 1)).toEqual({
       id: 1,
-      text: "Taki kedvenc színe a zöld.",
+      text: "A felhasználó kedvenc színe a zöld.",
       createdAt: localIso(saved),
       updatedAt: localIso(clock),
     });
