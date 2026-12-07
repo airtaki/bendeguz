@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineTool, executeTool, toOpenAITools } from "./define";
+import {
+  cleanArguments,
+  defineTool,
+  executeTool,
+  toOpenAITools,
+} from "./define";
 
 const echo = defineTool({
   name: "echo",
@@ -88,5 +93,37 @@ describe("toOpenAITools", () => {
         },
       },
     });
+  });
+});
+
+describe("cleanArguments", () => {
+  const clean = (name: string, raw: string) =>
+    cleanArguments([echo, noArgs], name, raw);
+
+  it("keeps the declared fields", () => {
+    expect(clean("echo", '{"text":"hi","times":2}')).toBe(
+      '{"text":"hi","times":2}',
+    );
+  });
+
+  it("drops fields the tool does not declare", () => {
+    // Seen in practice: a stray key full of leaked text after the real ones.
+    expect(clean("echo", '{"text":"hi","} to=functions.echo …":1}')).toBe(
+      '{"text":"hi"}',
+    );
+  });
+
+  it("keeps invalid values of declared fields, so the model sees its mistake", () => {
+    expect(clean("echo", '{"times":0}')).toBe('{"times":0}');
+  });
+
+  it("replaces arguments that are not a JSON object", () => {
+    expect(clean("echo", '{"text":"hi",} sorry, this is analysis…')).toBe("{}");
+    expect(clean("echo", "[1, 2]")).toBe("{}");
+    expect(clean("echo", "null")).toBe("{}");
+  });
+
+  it("replaces the arguments of an unknown tool", () => {
+    expect(clean("missing", '{"text":"hi"}')).toBe("{}");
   });
 });

@@ -90,6 +90,45 @@ describe("createAgent", () => {
     ]);
   });
 
+  it("keeps tool calls with cleaned arguments, but runs what was sent", async () => {
+    noted.length = 0;
+    const garbled: ChatCompletionMessage = {
+      role: "assistant",
+      content: null,
+      refusal: null,
+      tool_calls: [
+        {
+          id: "call_a",
+          type: "function",
+          function: {
+            name: "note",
+            arguments: '{"text":"tej","} sorry, this is analysis":1}',
+          },
+        },
+        {
+          id: "call_b",
+          type: "function",
+          function: { name: "note", arguments: '{"text":"x",} oops' },
+        },
+      ],
+    };
+    const { llm, requests } = scriptedLlm(garbled, answer("Kész."));
+    await createAgent({ llm, tools: [note] }).ask("Írd fel: tej");
+
+    expect(noted).toEqual(["tej"]);
+    const stored = lastRequest(requests)[1] as ChatCompletionMessage;
+    expect(
+      stored.tool_calls!.map(
+        (c) => c.type === "function" && c.function.arguments,
+      ),
+    ).toEqual(['{"text":"tej"}', "{}"]);
+    expect(lastRequest(requests).at(-1)).toMatchObject({
+      role: "tool",
+      tool_call_id: "call_b",
+      content: "Invalid arguments for tool note: not valid JSON",
+    });
+  });
+
   it("runs several tool calls of one message in order", async () => {
     noted.length = 0;
     const { llm } = scriptedLlm(

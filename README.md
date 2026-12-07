@@ -142,13 +142,29 @@ JSON schema the model sees.
 **Tool errors are answers, not exceptions.** `executeTool` never throws: an
 unknown tool, malformed JSON, an invalid argument or a failing API call comes
 back to the model as a readable message, so it can correct its call or explain
-the problem. Invalid arguments list every failing field.
+the problem. Invalid arguments list every failing field. The conversation
+keeps only the arguments a tool declares (`{}` for malformed ones): models
+sometimes leak their internal reasoning into tool arguments, and that text is
+not sent back to them.
 
 **Every boundary is validated.** zod checks what comes in at each edge, not
 only the model's tool arguments: the settings at startup, and every response
 from an external API. `fetchJson` takes a schema and returns its inferred
 type, so there is no `any` in between, and a changed API fails with a clear
 "unexpected response" error instead of an `undefined` deep inside a tool.
+Every call is limited in time too: 10 seconds for the tools' APIs, a minute
+for OpenAI (five for a slow local model) with one retry, and an OpenAI answer
+is capped at 1000 tokens. A stuck or runaway call ends in a visible error, not
+in a silent wait.
+
+**Guarding the OpenAI account.** On Chat Completions, OpenAI does not let
+`gpt-6-luna` think and call tools at once, so it runs without thinking. Then it
+sometimes thinks aloud into its tool arguments, and now and then OpenAI's safety
+system blocks a request. That leaked text is cleaned out of the conversation, a
+blocked request ends in an error that says so, and it is not retried. Every
+request also carries a random id of this installation as `safety_identifier`:
+should OpenAI ever block it, it blocks this Bendegúz, not the whole OpenAI
+account.
 
 **A composition root instead of globals.** Modules do not read the environment
 or create clients on import. `main.ts` builds the configuration, the clients

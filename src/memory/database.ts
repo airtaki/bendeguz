@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -68,6 +69,22 @@ export function openDatabase(
   const db = new DatabaseSync(path);
   migrate(db);
   return db;
+}
+
+/**
+ * A random id of this installation, made on first use and kept in
+ * `settings`. It says nothing about the user, so it can be sent as is.
+ */
+export function installationId(db: DatabaseSync): string {
+  const row = db
+    .prepare("SELECT value FROM settings WHERE key = 'installation_id'")
+    .get() as { value: string } | undefined;
+  if (row) return row.value;
+  const id = randomUUID();
+  db.prepare(
+    "INSERT INTO settings (key, value) VALUES ('installation_id', ?)",
+  ).run(id);
+  return id;
 }
 
 function migrate(db: DatabaseSync) {

@@ -8,7 +8,7 @@ import { trace } from "./libs/log.lib";
 import { createAgent } from "./llm/agent";
 import { createLlm } from "./llm/client";
 import { createConversationArchive } from "./memory/archive";
-import { openDatabase } from "./memory/database";
+import { installationId, openDatabase } from "./memory/database";
 import { createFactStore } from "./memory/facts";
 import { memoryPrompt } from "./memory/prompt";
 import { loadPersona } from "./persona";
@@ -33,7 +33,7 @@ const facts = createFactStore(db);
 const archive = createConversationArchive(db);
 const conversation = archive.startConversation();
 const agent = createAgent({
-  llm: createLlm(config.llm),
+  llm: createLlm(config.llm, { safetyIdentifier: installationId(db) }),
   tools: createTools({ facts, archive, wizsla }),
   // Read for every request, so a fact saved a moment ago is already known.
   systemPrompt: () => `${persona}\n\n${memoryPrompt(facts)}`,

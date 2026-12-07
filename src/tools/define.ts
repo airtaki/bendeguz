@@ -70,6 +70,29 @@ async function execute(
   }
 }
 
+/**
+ * The arguments of a tool call as they should stay in the conversation: only
+ * the fields the tool declares, as JSON; `{}` if they were not a JSON object
+ * at all. Models sometimes leak their internal reasoning or call syntax into
+ * the arguments; that text is not part of the conversation and is not sent
+ * back to the model. The model still learns what went wrong from the tool
+ * result.
+ */
+export function cleanArguments(
+  registry: AnyTool[],
+  name: string,
+  rawArgs: string,
+): string {
+  const tool = registry.find((t) => t.name === name);
+  const args = parseArgs(rawArgs);
+  if (!tool || typeof args !== "object" || args === null || Array.isArray(args))
+    return "{}";
+  const known = Object.keys(tool.schema.shape);
+  return JSON.stringify(
+    Object.fromEntries(Object.entries(args).filter(([k]) => known.includes(k))),
+  );
+}
+
 function parseArgs(raw: string): unknown {
   try {
     return raw ? JSON.parse(raw) : {};

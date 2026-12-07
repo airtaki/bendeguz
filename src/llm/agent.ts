@@ -1,5 +1,13 @@
-import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
-import { executeTool, toOpenAITools, type AnyTool } from "../tools/define";
+import type {
+  ChatCompletionMessage,
+  ChatCompletionMessageParam,
+} from "openai/resources/chat/completions";
+import {
+  cleanArguments,
+  executeTool,
+  toOpenAITools,
+  type AnyTool,
+} from "../tools/define";
 import { trace } from "../libs/log.lib";
 import type { Llm } from "./client";
 import { trimHistory } from "./history";
@@ -42,6 +50,29 @@ export function createAgent({
     return content ? [{ role: "system", content }] : [];
   };
 
+  /** The model's message as it is kept: with cleaned tool call arguments. */
+  const forHistory = (msg: ChatCompletionMessage): ChatCompletionMessage =>
+    msg.tool_calls
+      ? {
+          ...msg,
+          tool_calls: msg.tool_calls.map((c) =>
+            c.type === "function"
+              ? {
+                  ...c,
+                  function: {
+                    ...c.function,
+                    arguments: cleanArguments(
+                      tools,
+                      c.function.name,
+                      c.function.arguments,
+                    ),
+                  },
+                }
+              : c,
+          ),
+        }
+      : msg;
+
   async function runTurn(question: string): Promise<string> {
     messages.push({ role: "user", content: question });
 
@@ -50,8 +81,9 @@ export function createAgent({
         messages: [...preamble(), ...messages],
         tools: toolDefs,
       });
-      messages.push(msg);
+      messages.push(forHistory(msg));
 
+      // The tools run, and the trace shows, what the model actually sent.
       const calls = msg.tool_calls ?? [];
       if (!calls.length) return msg.content ?? "";
 

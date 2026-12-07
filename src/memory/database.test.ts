@@ -5,7 +5,12 @@ import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { migrations, openDatabase, schemaVersion } from "./database";
+import {
+  installationId,
+  migrations,
+  openDatabase,
+  schemaVersion,
+} from "./database";
 
 const version = (db: ReturnType<typeof openDatabase>) =>
   (db.prepare("PRAGMA user_version").get() as { user_version: number })
@@ -80,5 +85,21 @@ describe("openDatabase", () => {
     db.exec(`PRAGMA user_version = ${schemaVersion + 1}`);
     db.close();
     expect(() => openDatabase(file)).toThrow(/newer/);
+  });
+});
+
+describe("installationId", () => {
+  it("makes a random id once, and keeps it", () => {
+    const file = tempFile();
+    const first = openDatabase(file);
+    const id = installationId(first);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(installationId(first)).toBe(id);
+    first.close();
+
+    const again = openDatabase(file);
+    expect(installationId(again)).toBe(id);
+    again.close();
+    expect(installationId(openDatabase(":memory:"))).not.toBe(id);
   });
 });
