@@ -19,8 +19,12 @@ export function createAgent({
 }: {
   llm: Llm;
   tools: AnyTool[];
-  /** Sent first in every request; not part of the stored conversation. */
-  systemPrompt?: string;
+  /**
+   * Sent first in every request; not part of the stored conversation. A
+   * function is called for every request, so the prompt can change between
+   * them (e.g. when the agent saves a new fact to its memory).
+   */
+  systemPrompt?: string | (() => string);
   maxSteps?: number;
   /**
    * How much of the conversation is kept, in characters (about 3–4 characters
@@ -32,16 +36,18 @@ export function createAgent({
 }): Agent {
   const messages: ChatCompletionMessageParam[] = [];
   const toolDefs = toOpenAITools(tools);
-  const preamble: ChatCompletionMessageParam[] = systemPrompt
-    ? [{ role: "system", content: systemPrompt }]
-    : [];
+  const preamble = (): ChatCompletionMessageParam[] => {
+    const content =
+      typeof systemPrompt === "function" ? systemPrompt() : systemPrompt;
+    return content ? [{ role: "system", content }] : [];
+  };
 
   async function runTurn(question: string): Promise<string> {
     messages.push({ role: "user", content: question });
 
     for (let step = 0; step < maxSteps; step++) {
       const msg = await llm.complete({
-        messages: [...preamble, ...messages],
+        messages: [...preamble(), ...messages],
         tools: toolDefs,
       });
       messages.push(msg);

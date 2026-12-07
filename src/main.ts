@@ -1,31 +1,42 @@
 #!/usr/bin/env -S npx tsx
 
+import type { DatabaseSync } from "node:sqlite";
 import * as readline from "node:readline/promises";
 import { loadConfig, type Config } from "./config";
 import { createWizslaClient } from "./integrations/wizsla/client";
 import { trace } from "./libs/log.lib";
 import { createAgent } from "./llm/agent";
 import { createLlm } from "./llm/client";
+import { createConversationArchive } from "./memory/archive";
+import { openDatabase } from "./memory/database";
+import { createFactStore } from "./memory/facts";
+import { memoryPrompt } from "./memory/prompt";
 import { loadPersona } from "./persona";
 import { createTools } from "./tools";
 
 let config: Config;
 let persona: string;
+let db: DatabaseSync;
 try {
   config = loadConfig();
   persona = loadPersona("proxima");
+  db = openDatabase();
 } catch (e) {
-  console.error(`Configuration error:\n${(e as Error).message}`);
+  console.error(`Cannot start:\n${(e as Error).message}`);
   process.exit(1);
 }
 
 const wizsla = config.wizsla && createWizslaClient(config.wizsla);
 if (!wizsla) trace("Wizsla is not configured: light control is off.");
 
+const facts = createFactStore(db);
+const archive = createConversationArchive(db);
+const conversation = archive.startConversation();
 const agent = createAgent({
   llm: createLlm(config.llm),
-  tools: createTools({ wizsla }),
-  systemPrompt: persona,
+  tools: createTools({ facts, archive, wizsla }),
+  // Read for every request, so a fact saved a moment ago is already known.
+  systemPrompt: () => `${persona}\n\n${memoryPrompt(facts)}`,
 });
 
 const rl = readline.createInterface({
@@ -42,11 +53,14 @@ while (true) {
   }
   if (!input) break;
   try {
-    console.log("\n" + (await agent.ask(input)));
+    const answer = await agent.ask(input);
+    console.log("\n" + answer);
+    conversation.save(input, answer);
   } catch (e) {
     // An LLM error ends only this question, not the whole session.
     console.error(`\nError: ${(e as Error).message}`);
   }
 }
 rl.close();
+db.close();
 console.log("Exit.");

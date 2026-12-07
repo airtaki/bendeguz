@@ -10,6 +10,7 @@
   },
   "scripts": {
     "agent": "tsx src/main.ts",
+    "memory": "tsx src/show-memory.ts",
     "typecheck": "tsc",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

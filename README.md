@@ -9,7 +9,7 @@ through [Wizsla](https://github.com/airtaki/wizsla), my own REST API for Wiz
 bulbs.
 
 It talks as Proxima: a curious, warm and playful persona, the same on every
-model. Bendegúz itself is named after my first PC program, written in dBase in 1994.
+model, with a long-term memory of its own. Bendegúz itself is named after my first PC program, written in dBase in 1994.
 
 ## What it can do
 
@@ -20,6 +20,10 @@ model. Bendegúz itself is named after my first PC program, written in dBase in 
 | `geocode_city`         | Coordinates of a city ([Open-Meteo](https://open-meteo.com))          |
 | `get_weather`          | Current weather at given coordinates (Open-Meteo)                     |
 | `light_control`        | Switches the lights of a room, sets brightness, colour, scene         |
+| `remember`             | Saves a fact to long-term memory, or rewrites one                     |
+| `forget`               | Deletes a fact from memory, when asked to                             |
+| `set_memory_limit`     | Changes the size of the memory, when asked to (up to a fixed maximum) |
+| `search_conversations` | Searches earlier conversations by keywords and dates                  |
 
 A session, with the tool calls traced in grey on stderr:
 
@@ -40,6 +44,15 @@ Room names are understood the way people say them in Hungarian:
 "kapcsold fel a lámpát a **hálóban**" ("turn on the light in the bedroom")
 finds the `bedroom` room.
 
+Proxima decides on its own what is worth remembering – about me, the home,
+plans, what we talked about – and saves it as short facts. They are part of
+every conversation, also after a restart. `npm run memory` prints them exactly
+as stored, without a model in between.
+
+Every conversation is archived too, but not sent to the model: when I ask
+about something we talked about before that is not among the facts, Proxima
+searches the archive.
+
 ## Architecture
 
 ```mermaid
@@ -49,22 +62,31 @@ flowchart LR
   main --> wizsla["integrations/wizsla<br/>createWizslaClient"]
   main --> tools["tools/index.ts<br/>createTools"]
   main --> agent["llm/agent.ts<br/>createAgent"]
+  main --> memory["memory/<br/>facts, conversation archive"]
   tools --> wizsla
+  tools --> memory
   agent --> llm
   agent --> exec["tools/define.ts<br/>executeTool"]
   llm --> providers[("OpenAI / Ollama<br/>OpenAI-compatible API")]
   wizsla --> api[("Wizsla REST API")]
+  memory --> db[("SQLite<br/>data/bendeguz.db")]
 ```
 
 ```
 src/
   main.ts                 wires everything together and runs the prompt loop
+  show-memory.ts          prints the long-term memory (npm run memory)
   config.ts               reads and validates the settings
   persona.ts              loads a persona from personas/
   llm/
     client.ts             createLlm: one complete() for both providers
     agent.ts              createAgent: the conversation and the tool-call loop
     history.ts            trimHistory: forgets the oldest turns beyond a budget
+  memory/
+    database.ts           opens the SQLite database, migrates its schema
+    facts.ts              createFactStore: the facts and the memory limit
+    archive.ts            createConversationArchive: every turn, searchable
+    prompt.ts             the memory section of the system prompt
   tools/
     define.ts             defineTool, executeTool, JSON schemas for the model
     index.ts              the tool registry
@@ -77,10 +99,13 @@ src/
   libs/
     http.lib.ts           fetch with a timeout that validates every response
     log.lib.ts            trace output on stderr
+    time.lib.ts           local date and time as ISO 8601
 personas/
   proxima.md              the persona: sent as the system prompt to every model
 ollama/
   qwen3.5-9b.Modelfile    runtime settings of a local model, without a persona
+data/
+  bendeguz.db             the memory (created on first run, not in git)
 ```
 
 **The agent loop.** Each question is added to the conversation and sent to the
@@ -153,6 +178,27 @@ would be one more dependency, while a character budget is predictable and
 close enough. The system prompt is not part of the history, so it is never
 forgotten.
 
+**A memory the model curates, within limits the code enforces.** Proxima saves
+and rewrites its own facts through tools; they are read from the database for
+every request, so a fact saved a moment ago is already known. Facts are part of
+every request, so their total size is limited. The model may raise the limit
+when asked, but a tool description is only guidance: a fixed maximum in the
+code is what holds, even against a model that was talked into it. For the
+same reason Proxima never forgets facts on its own to make room – it asks.
+
+**Searching Hungarian with trigrams.** The archive's full-text index (SQLite
+FTS5) splits text into three-letter parts instead of words, with accents
+ignored. Hungarian builds long words from suffixes and compounds: a word index
+with prefix search finds "bevásárlást" from "bevásárlás" (shopping), but not
+"nagybevásárlás" (big shopping). Trigrams find both, without a stemmer.
+The price is a larger index and no matches for words under three letters –
+mostly articles, which are not worth searching for anyway.
+
+**SQLite built into Node.** The memory is one SQLite file through Node's own
+`node:sqlite` module: no server and no dependency. The schema is versioned with
+`PRAGMA user_version`, so later tables arrive as migrations. Tests use
+in-memory databases instead of mocks.
+
 **Hungarian room names without a stemmer.** Hungarian adds suffixes to nouns
 ("háló" → "hálóban", "hálóból"). Instead of a stemming library, room names are
 normalised (lowercase, no accents) and matched as prefixes at every word
@@ -193,6 +239,12 @@ Then start a conversation (an empty line exits):
 npm run agent
 ```
 
+See what Proxima remembers:
+
+```bash
+npm run memory
+```
+
 Variables set in the shell override `.env`, so switching providers for one
 run is:
 
@@ -218,6 +270,9 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
 - Old turns are forgotten, not summarised: Proxima does not remember what was
   said a dozen questions ago. A single turn with many large tool results can
   still outgrow the local model's context window on its own.
+- The archive is searched by keywords, not by meaning: "kert" (garden) does
+  not find a conversation about planting tomatoes. Nothing can be deleted from
+  it, other than by deleting `data/bendeguz.db`.
 - Answers are not streamed, and it is a single-user command-line program.
 
 ## License

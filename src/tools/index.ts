@@ -1,21 +1,35 @@
 import type { WizslaClient } from "../integrations/wizsla/client";
+import type { ConversationArchive } from "../memory/archive";
+import type { FactStore } from "../memory/facts";
+import { createArchiveSearchTool } from "./archive.tool";
 import { calculate } from "./calculator.tool";
 import type { AnyTool } from "./define";
 import { getDateTime } from "./datetime.tool";
 import { geocodeCity } from "./geocode.tool";
 import { createLightControlTool } from "./lights.tool";
+import { createMemoryTools } from "./memory.tool";
 import { getWeather } from "./weather.tool";
 
 /**
  * Every tool the agent can use, wired to the services they need. A tool whose
  * service is not configured is left out, so the model does not offer it.
  */
-export function createTools({ wizsla }: { wizsla?: WizslaClient }): AnyTool[] {
+export function createTools({
+  facts,
+  archive,
+  wizsla,
+}: {
+  facts: FactStore;
+  archive: ConversationArchive;
+  wizsla?: WizslaClient;
+}): AnyTool[] {
   return [
     calculate,
     geocodeCity,
     getWeather,
     getDateTime,
+    ...createMemoryTools(facts),
+    createArchiveSearchTool(archive),
     ...(wizsla ? [createLightControlTool(wizsla)] : []),
   ];
 }

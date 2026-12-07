@@ -204,6 +204,26 @@ describe("createAgent with a system prompt", () => {
   });
 });
 
+describe("createAgent with a system prompt function", () => {
+  it("calls it for every request, so the prompt can change", async () => {
+    let memory = "semmi";
+    const { llm, requests } = scriptedLlm(answer("A"), answer("B"));
+    const agent = createAgent({
+      llm,
+      tools: [],
+      systemPrompt: () => `Emlékeid: ${memory}`,
+    });
+
+    await agent.ask("első");
+    memory = "kék";
+    await agent.ask("második");
+    expect(requests.map((r) => r[0])).toEqual([
+      { role: "system", content: "Emlékeid: semmi" },
+      { role: "system", content: "Emlékeid: kék" },
+    ]);
+  });
+});
+
 describe("createAgent with a history budget", () => {
   it("forgets the oldest turns, keeping the system prompt first", async () => {
     const { llm, requests } = scriptedLlm(

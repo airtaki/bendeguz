@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { WizslaClient } from "../integrations/wizsla/client";
+import { createConversationArchive } from "../memory/archive";
+import { openDatabase } from "../memory/database";
+import { createFactStore } from "../memory/facts";
 import { createTools } from "./index";
 
+const db = openDatabase(":memory:");
+const facts = createFactStore(db);
+const archive = createConversationArchive(db);
 const names = (wizsla?: WizslaClient) =>
-  createTools({ wizsla }).map((t) => t.name);
+  createTools({ facts, archive, wizsla }).map((t) => t.name);
 
 describe("createTools", () => {
   it("includes light control when Wizsla is configured", () => {
@@ -16,6 +22,10 @@ describe("createTools", () => {
       "geocode_city",
       "get_weather",
       "get_current_datetime",
+      "remember",
+      "forget",
+      "set_memory_limit",
+      "search_conversations",
     ]);
   });
 });
