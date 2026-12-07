@@ -37,7 +37,11 @@ export async function findPlace(name: string): Promise<Place | undefined> {
   return results?.[0];
 }
 
-/** The current weather at a location, in the location's local time. */
+/**
+ * The current weather at a location, in the location's local time: the
+ * temperature in °C, the wind speed in km/h and its direction in degrees.
+ * The units are asked for explicitly, not left to the API's defaults.
+ */
 export async function getCurrentWeather(
   latitude: number,
   longitude: number,
@@ -48,6 +52,8 @@ export async function getCurrentWeather(
     longitude: String(longitude),
     current_weather: "true",
     timezone: "auto",
+    temperature_unit: "celsius",
+    wind_speed_unit: "kmh",
   }).toString();
   const { current_weather } = await fetchJson(url, weatherSchema);
   return current_weather;

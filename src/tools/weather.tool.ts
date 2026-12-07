@@ -12,6 +12,16 @@ export const getWeather = defineTool({
     latitude: z.coerce.number(),
     longitude: z.coerce.number(),
   }),
-  run: async ({ latitude, longitude }) =>
-    JSON.stringify(await getCurrentWeather(latitude, longitude)),
+  run: async ({ latitude, longitude }) => {
+    const w = await getCurrentWeather(latitude, longitude);
+    // The names carry the units: without them a model guessed m/s for km/h.
+    return JSON.stringify({
+      time: w.time,
+      temperature_celsius: w.temperature,
+      wind_speed_kmh: w.windspeed,
+      wind_direction_degrees: w.winddirection,
+      weathercode: w.weathercode,
+      is_day: w.is_day,
+    });
+  },
 });

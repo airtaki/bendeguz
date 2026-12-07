@@ -4,8 +4,11 @@ import { z } from "zod";
 import type { TavilyConfig } from "./integrations/tavily";
 import type { WizslaConfig } from "./integrations/wizsla/client";
 import { providers, type LlmConfig } from "./llm/client";
+import { personaName } from "./persona";
 
 export type Config = {
+  /** Which persona talks; each has a memory of its own. */
+  persona: string;
   llm: LlmConfig;
   /** Missing when Wizsla is not configured: the light tool is then left out. */
   wizsla?: WizslaConfig;
@@ -27,6 +30,14 @@ const url = z.url({ error: "must be a valid URL" });
 
 const envSchema = z
   .object({
+    PERSONA: optional(
+      z
+        .string()
+        .regex(personaName, {
+          error: "must be lowercase letters, digits and hyphens",
+        })
+        .default("bendeguz"),
+    ),
     LLM_PROVIDER: optional(z.enum(providers).default("ollama")),
     LLM_MODEL: optional(z.string().optional()),
     OPENAI_API_KEY: optional(z.string().optional()),
@@ -100,7 +111,12 @@ export function loadConfig({
 
   const tavily = e.TAVILY_API_KEY ? { apiKey: e.TAVILY_API_KEY } : undefined;
 
-  return { llm, ...(wizsla && { wizsla }), ...(tavily && { tavily }) };
+  return {
+    persona: e.PERSONA,
+    llm,
+    ...(wizsla && { wizsla }),
+    ...(tavily && { tavily }),
+  };
 }
 
 /** The variables in an env file, or none if there is no such file. */

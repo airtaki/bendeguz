@@ -3,11 +3,12 @@ import { mkdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 
-/** Where Bendegúz keeps what it remembers: one SQLite file, not in git. */
-export const defaultDatabaseFile = new URL(
-  "../../data/bendeguz.db",
-  import.meta.url,
-);
+/**
+ * Where a persona keeps what it remembers: one SQLite file each, not in git.
+ * Each persona gets to know the user, and keeps its conversations, on its own.
+ */
+export const databaseFile = (persona: string) =>
+  new URL(`../../data/${persona}.db`, import.meta.url);
 
 /**
  * The schema, one step per version. A database is brought up to date by
@@ -56,17 +57,19 @@ export const schemaVersion = migrations.length;
 
 /**
  * Opens (or creates) the database and brings its schema up to date.
- * `":memory:"` gives a private in-memory database, for tests.
+ * `":memory:"` gives a private in-memory database, for tests. The same
+ * persona may run in two terminals at once: write-ahead logging lets one read
+ * while the other writes, and a write waits for the other instead of failing.
  */
-export function openDatabase(
-  file: URL | ":memory:" = defaultDatabaseFile,
-): DatabaseSync {
+export function openDatabase(file: URL | ":memory:"): DatabaseSync {
   let path = ":memory:";
   if (file !== ":memory:") {
     mkdirSync(new URL(".", file), { recursive: true });
     path = fileURLToPath(file);
   }
   const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA busy_timeout = 5000");
   migrate(db);
   return db;
 }

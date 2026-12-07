@@ -8,8 +8,11 @@ small TypeScript tool-calling agent that runs on a local model through
 through [Wizsla](https://github.com/airtaki/wizsla), my own REST API for Wiz
 bulbs.
 
-It talks as Proxima: a curious, warm and playful persona, the same on every
-model, with a long-term memory of its own. Bendegúz itself is named after my first PC program, written in dBase in 1994.
+By default it talks as Bendegúz: calm, discreet and attentive, a butler of
+sorts, only younger. The other persona, Proxima, is curious, warm and playful.
+A persona is the same on every model, and each has a long-term memory of its
+own; more can be added as Markdown files and chosen at startup. Bendegúz is
+named after my first PC program, written in dBase in 1994.
 
 ## What it can do
 
@@ -33,7 +36,7 @@ A session, with the tool calls traced in grey on stderr:
 → geocode_city {"city":"Budapest"}
 ← {"name":"Budapest","country":"Hungary","latitude":47.49835,"longitude":19.04045}
 → get_weather {"latitude":47.49835,"longitude":19.04045}
-← {"time":"2026-12-05T20:15","interval":900,"temperature":-0.6,"windspeed":6.5,…}
+← {"time":"2026-12-05T20:15","temperature_celsius":-0.6,"wind_speed_kmh":6.5,…}
 
 Budapesten most derült az idő, a hőmérséklet −0,6 °C, a szél pedig 6,5 km/h körüli.
 ```
@@ -45,13 +48,13 @@ Room names are understood the way people say them in Hungarian:
 "kapcsold fel a lámpát a **hálóban**" ("turn on the light in the bedroom")
 finds the `bedroom` room.
 
-Proxima decides on its own what is worth remembering – about me, the home,
+The persona decides on its own what is worth remembering – about me, the home,
 plans, what we talked about – and saves it as short facts. They are part of
 every conversation, also after a restart. `npm run memory` prints them exactly
 as stored, without a model in between.
 
 Every conversation is archived too, but not sent to the model: when I ask
-about something we talked about before that is not among the facts, Proxima
+about something we talked about before that is not among the facts, it
 searches the archive.
 
 ## Architecture
@@ -73,7 +76,7 @@ flowchart LR
   llm --> providers[("OpenAI / Ollama<br/>OpenAI-compatible API")]
   wizsla --> api[("Wizsla REST API")]
   tavily --> search[("Tavily search API")]
-  memory --> db[("SQLite<br/>data/bendeguz.db")]
+  memory --> db[("SQLite<br/>data/&lt;persona&gt;.db")]
 ```
 
 ```
@@ -81,7 +84,7 @@ src/
   main.ts                 wires everything together and runs the prompt loop
   show-memory.ts          prints the long-term memory (npm run memory)
   config.ts               reads and validates the settings
-  persona.ts              loads a persona from personas/
+  persona.ts              lists and loads the personas in personas/
   llm/
     client.ts             createLlm: one complete() for both providers
     agent.ts              createAgent: the conversation and the tool-call loop
@@ -106,11 +109,12 @@ src/
     log.lib.ts            trace output on stderr
     time.lib.ts           local date and time as ISO 8601
 personas/
-  proxima.md              the persona: sent as the system prompt to every model
+  bendeguz.md             the default persona: the system prompt for every model
+  proxima.md              another persona, chosen with PERSONA=proxima
 ollama/
   qwen3.5-9b.Modelfile    runtime settings of a local model, without a persona
 data/
-  bendeguz.db             the memory (created on first run, not in git)
+  bendeguz.db             a persona's memory (created on first run, not in git)
 ```
 
 **The agent loop.** Each question is added to the conversation and sent to the
@@ -138,6 +142,14 @@ local model means adding a Modelfile, not copying the persona. The persona's
 style examples are part of the system prompt, not few-shot `MESSAGE`s: Ollama
 sends those as real conversation history, and the model then "remembered"
 questions nobody had asked.
+
+**A memory per persona.** `PERSONA` chooses who talks, and each persona keeps
+its facts and conversations in its own database file. A persona is a companion
+that gets to know the user itself; with a shared memory its archive would
+quote what another persona said as its own words. Separate files also need no
+schema change, and two personas can run side by side in two terminals. Even
+the same persona can: the database uses write-ahead logging, and a write
+waits for the other terminal instead of failing.
 
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
@@ -209,13 +221,13 @@ would be one more dependency, while a character budget is predictable and
 close enough. The system prompt is not part of the history, so it is never
 forgotten.
 
-**A memory the model curates, within limits the code enforces.** Proxima saves
-and rewrites its own facts through tools; they are read from the database for
+**A memory the model curates, within limits the code enforces.** The persona
+saves and rewrites its own facts through tools; they are read from the database for
 every request, so a fact saved a moment ago is already known. Facts are part of
 every request, so their total size is limited. The model may raise the limit
 when asked, but a tool description is only guidance: a fixed maximum in the
 code is what holds, even against a model that was talked into it. For the
-same reason Proxima never forgets facts on its own to make room – it asks.
+same reason the persona never forgets facts on its own to make room – it asks.
 
 **Searching Hungarian with trigrams.** The archive's full-text index (SQLite
 FTS5) splits text into three-letter parts instead of words, with accents
@@ -273,7 +285,7 @@ Then start a conversation (an empty line exits):
 npm run agent
 ```
 
-See what Proxima remembers:
+See what the persona remembers:
 
 ```bash
 npm run memory
@@ -284,6 +296,13 @@ run is:
 
 ```bash
 LLM_PROVIDER=ollama npm run agent
+```
+
+**Another persona.** Add `personas/<name>.md` (lowercase letters, digits and
+hyphens), and choose it with `PERSONA=<name>`, in `.env` or for one run:
+
+```bash
+PERSONA=<name> npm run agent
 ```
 
 ## Development
@@ -299,14 +318,14 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
 
 ## Limitations and next steps
 
-- The persona was tuned on the local Qwen model. The cloud model follows the
-  same text, but sounds noticeably different.
-- Old turns are forgotten, not summarised: Proxima does not remember what was
+- Proxima was tuned on the local Qwen model, Bendegúz only tried on it. The
+  cloud model follows the same text, but sounds noticeably different.
+- Old turns are forgotten, not summarised: the persona does not remember what was
   said a dozen questions ago. A single turn with many large tool results can
   still outgrow the local model's context window on its own.
 - The archive is searched by keywords, not by meaning: "kert" (garden) does
   not find a conversation about planting tomatoes. Nothing can be deleted from
-  it, other than by deleting `data/bendeguz.db`.
+  it, other than by deleting the persona's `data/<name>.db`.
 - Prompt injection is mitigated, not prevented: a web page can still try to
   instruct the model, which may then call another tool.
 - Answers are not streamed, and it is a single-user command-line program.

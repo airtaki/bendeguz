@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import {
+  databaseFile,
   installationId,
   migrations,
   openDatabase,
@@ -59,6 +60,21 @@ describe("openDatabase", () => {
       value: "v",
     });
     again.close();
+  });
+
+  it("logs ahead and waits for other writers, for a second terminal", () => {
+    const first = openDatabase(tempFile());
+    expect(first.prepare("PRAGMA journal_mode").get()).toEqual({
+      journal_mode: "wal",
+    });
+    expect(first.prepare("PRAGMA busy_timeout").get()).toEqual({
+      timeout: 5000,
+    });
+    first.close();
+  });
+
+  it("keeps each persona in a file of its own", () => {
+    expect(databaseFile("proxima").pathname).toMatch(/\/data\/proxima\.db$/);
   });
 
   it("upgrades an older database, keeping its data", () => {

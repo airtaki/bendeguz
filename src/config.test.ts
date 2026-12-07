@@ -31,6 +31,7 @@ const errorOf = (...args: Parameters<typeof loadConfig>) => {
 describe("loadConfig", () => {
   it("defaults to the local Ollama model", () => {
     expect(loadConfig({ env: wizsla, envFile: noFile })).toEqual({
+      persona: "bendeguz",
       llm: {
         provider: "ollama",
         baseUrl: "http://localhost:11434/v1",
@@ -88,6 +89,18 @@ describe("loadConfig", () => {
     const env = { ...wizsla, LLM_PROVIDER: "openai" };
     expect(errorOf({ env, envFile: noFile })).toBe(
       "✖ is required when LLM_PROVIDER=openai\n  → at OPENAI_API_KEY",
+    );
+  });
+
+  it("selects a persona", () => {
+    expect(
+      loadConfig({ env: { PERSONA: "luna" }, envFile: noFile }).persona,
+    ).toBe("luna");
+  });
+
+  it("rejects a persona name that could leave the personas folder", () => {
+    expect(errorOf({ env: { PERSONA: "../x" }, envFile: noFile })).toContain(
+      "must be lowercase letters, digits and hyphens\n  → at PERSONA",
     );
   });
 

@@ -67,7 +67,7 @@ describe("getCurrentWeather", () => {
     expect(await getCurrentWeather(47.5, 19.04)).toEqual(current);
   });
 
-  it("asks for the current weather in local time", async () => {
+  it("asks for the current weather in local time and fixed units", async () => {
     fetchMock.mockResolvedValue(Response.json({ current_weather: current }));
     await getCurrentWeather(47.5, 19.04);
     expect(Object.fromEntries(requestedUrl().searchParams)).toEqual({
@@ -75,6 +75,8 @@ describe("getCurrentWeather", () => {
       longitude: "19.04",
       current_weather: "true",
       timezone: "auto",
+      temperature_unit: "celsius",
+      wind_speed_unit: "kmh",
     });
   });
 
