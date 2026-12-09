@@ -1,0 +1,29 @@
+# Runtime settings of Gemma 4 26B (a mixture of experts, about 4B active
+# parameters) in its MLX build, for a Mac with plenty of memory (written for a
+# 64 GB Mac Studio). No persona: the persona (personas/*.md) is sent by the
+# app as the system prompt.
+#
+#   ollama pull gemma4:26b-mlx
+#   ollama create bendeguz-gemma4 -f ollama/gemma4-26b.Modelfile
+#   LLM_MODEL=bendeguz-gemma4 in .env
+#
+# These parameters live here because Ollama's OpenAI-compatible API cannot set
+# num_ctx, top_k or min_p per request.
+
+FROM gemma4:26b-mlx
+
+# Google's model card asks for one sampling configuration for every use:
+# temperature 1.0, top_p 0.95, top_k 64 (also what Ollama ships). Kept as is:
+# a 26B model holds its Hungarian at that temperature far better than a 9B.
+PARAMETER temperature 1.0
+PARAMETER top_p 0.95
+PARAMETER top_k 64
+PARAMETER min_p 0
+
+# 32k tokens: room for the persona, the tools, a few web search results and
+# the history, at a modest memory cost on a 64 GB machine. The app's own
+# history budget (llm/agent.ts) is still set for 8k models.
+PARAMETER num_ctx 32768
+
+# Thinking: Gemma 4 thinks only when the system prompt starts with its
+# <|think|> token, which the persona does not; so it answers without thinking.
