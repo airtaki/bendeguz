@@ -25,6 +25,7 @@ describe("createTools", () => {
       "geocode_city",
       "get_weather",
       "get_current_datetime",
+      "wait",
       "remember",
       "forget",
       "set_memory_limit",

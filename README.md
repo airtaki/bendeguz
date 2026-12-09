@@ -20,6 +20,7 @@ named after my first PC program, written in dBase in 1994.
 | ---------------------- | ----------------------------------------------------------------------------------------- |
 | `calculate`            | Evaluates a math expression precisely ([math.js](https://mathjs.org))                     |
 | `get_current_datetime` | Local date, time, weekday and time zone                                                   |
+| `wait`                 | Waits up to a minute, e.g. between two light changes                                      |
 | `geocode_city`         | Coordinates of a city ([Open-Meteo](https://open-meteo.com))                              |
 | `get_weather`          | Current weather at given coordinates (Open-Meteo)                                         |
 | `light_control`        | Switches the lights of a room, sets brightness, colour, scene                             |
@@ -61,13 +62,18 @@ searches the archive.
 
 ```mermaid
 flowchart LR
-  main["main.ts<br/>(composition root, REPL)"] --> config["config.ts<br/>env + .env, validated"]
-  main --> llm["llm/client.ts<br/>createLlm"]
-  main --> wizsla["integrations/wizsla<br/>createWizslaClient"]
-  main --> tavily["integrations/tavily<br/>createTavilyClient"]
-  main --> tools["tools/index.ts<br/>createTools"]
-  main --> agent["llm/agent.ts<br/>createAgent"]
-  main --> memory["memory/<br/>facts, conversation archive"]
+  cli["cli.ts<br/>(prompt loop)"] --> config["config.ts<br/>env + .env, validated"]
+  cli --> app["app.ts<br/>(composition root, sessions)"]
+  server["server.ts<br/>(HTTP server)"] --> config
+  server --> routes["api/routes.ts<br/>createApi: auth, routes"]
+  routes --> sessions["api/sessions.ts<br/>createSessionStore"]
+  sessions --> app
+  app --> llm["llm/client.ts<br/>createLlm"]
+  app --> wizsla["integrations/wizsla<br/>createWizslaClient"]
+  app --> tavily["integrations/tavily<br/>createTavilyClient"]
+  app --> tools["tools/index.ts<br/>createTools"]
+  app --> agent["llm/agent.ts<br/>createAgent"]
+  app --> memory["memory/<br/>facts, conversation archive"]
   tools --> wizsla
   tools --> tavily
   tools --> memory
@@ -81,13 +87,19 @@ flowchart LR
 
 ```
 src/
-  main.ts                 wires everything together and runs the prompt loop
+  cli.ts                  the command line: runs the prompt loop (npm run cli)
+  server.ts               the HTTP API server (npm run server)
+  app.ts                  wires everything together, starts conversations
   show-memory.ts          prints the long-term memory (npm run memory)
   config.ts               reads and validates the settings
   persona.ts              lists and loads the personas in personas/
+  api/
+    routes.ts             createApi: the HTTP routes, token check, CORS
+    sessions.ts           createSessionStore: the clients' conversations
   llm/
-    client.ts             createLlm: one complete() for both providers
-    agent.ts              createAgent: the conversation and the tool-call loop
+    client.ts             createLlm: one streaming call for both providers
+    agent.ts              createAgent: the conversation and the tool-call loop,
+                          streamed as events
     history.ts            trimHistory: forgets the oldest turns beyond a budget
   memory/
     database.ts           opens the SQLite database, migrates its schema
@@ -151,6 +163,19 @@ schema change, and two personas can run side by side in two terminals. Even
 the same persona can: the database uses write-ahead logging, and a write
 waits for the other terminal instead of failing.
 
+**Answers stream, as events.** The model's answer is shown as it is
+written, also what it says before a tool call ("I'll check"). The agent
+yields events (text, tool call, tool result, done) that any front end can
+render: the command line prints them, and a voice front end will read them
+aloud. A turn that fails or is cancelled is dropped from the history whole.
+Streamed tool calls are put together by a small builder of our own instead of
+the SDK's stream helper, which parses arguments as they arrive: the agent
+must see the garbled arguments a model sometimes sends, to clean them up
+itself. An aborted stream is an error, never a shorter answer: the SDK would
+end it quietly. A local model's thinking is not shown, but it stays in the
+history with its message: without it, Qwen tends to write its answer after a
+tool call into its thinking, and the answer comes out empty.
+
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
 arguments at run time, gives the tool typed arguments, and is turned into the
@@ -159,18 +184,21 @@ JSON schema the model sees.
 **Tool errors are answers, not exceptions.** `executeTool` never throws: an
 unknown tool, malformed JSON, an invalid argument or a failing API call comes
 back to the model as a readable message, so it can correct its call or explain
-the problem. Invalid arguments list every failing field. The conversation
-keeps only the arguments a tool declares (`{}` for malformed ones): models
-sometimes leak their internal reasoning into tool arguments, and that text is
-not sent back to them.
+the problem. Invalid arguments list every failing field. A question may take
+at most eight model calls, and the last one may only answer, not call a tool:
+when the limit is reached, the user still hears what was done and what was
+not, instead of a bare error. The conversation keeps only the arguments a tool
+declares (`{}` for malformed ones): models sometimes leak their internal
+reasoning into tool arguments, and that text is not sent back to them.
 
 **Every boundary is validated.** zod checks what comes in at each edge, not
 only the model's tool arguments: the settings at startup, and every response
 from an external API. `fetchJson` takes a schema and returns its inferred
 type, so there is no `any` in between, and a changed API fails with a clear
 "unexpected response" error instead of an `undefined` deep inside a tool.
-Every call is limited in time too: 10 seconds for the tools' APIs, a minute
-for OpenAI (five for a slow local model) with one retry, and an OpenAI answer
+Every call is limited in time too: 10 seconds for the tools' APIs; for the
+model, a minute (five for a slow local model) until its answer starts, with
+one retry, and as long again between two pieces of it; and an OpenAI answer
 is capped at 1000 tokens. A stuck or runaway call ends in a visible error, not
 in a silent wait.
 
@@ -184,10 +212,11 @@ should OpenAI ever block it, it blocks this Bendegúz, not the whole OpenAI
 account.
 
 **A composition root instead of globals.** Modules do not read the environment
-or create clients on import. `main.ts` builds the configuration, the clients
-and the tools, and passes them in. That is what makes the agent testable with
-a scripted fake model and the light tool with a fake API client, without
-network access.
+or create clients on import. `app.ts` builds the clients, the memory and the
+tools from the configuration once, and passes them in; a front end (now the
+command line) only asks it for a new conversation. That is what makes the
+agent testable with a scripted fake model and the light tool with a fake API
+client, without network access.
 
 **Configuration fails fast and completely.** Settings come from the
 environment, falling back to `.env`, and are validated at startup with zod:
@@ -247,8 +276,20 @@ in-memory databases instead of mocks.
 normalised (lowercase, no accents) and matched as prefixes at every word
 start, the longest match winning. It is small, predictable and well tested.
 
+**An API that is closed by default.** `npm run server` serves an HTTP API for
+other front ends, such as a phone or a web page. It does not start without an
+`API_TOKEN` of at least 32 characters, every `/v1` request must carry it as a
+bearer token (compared in constant time), and it listens on localhost only
+unless `API_HOST` says otherwise. Other web origins are refused unless listed
+in `API_CORS_ORIGINS`. Answers stream as server-sent events, which any HTTP
+client can read; if the client goes away, the turn is cancelled and forgotten.
+Every client gets a conversation of its own, kept in memory: it ends after 30
+idle minutes or on a restart, while its turns stay in the archive and the
+facts are shared. Errors are JSON and never show internal details; those go to
+the trace.
+
 **Answers on stdout, traces on stderr.** Tool calls are traced in grey on
-stderr, so `npm run agent 2>/dev/null` shows only the conversation.
+stderr, so `npm run cli 2>/dev/null` shows only the conversation.
 
 ## Getting started
 
@@ -282,7 +323,7 @@ Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 Then start a conversation (an empty line exits):
 
 ```bash
-npm run agent
+npm run cli
 ```
 
 See what the persona remembers:
@@ -295,14 +336,51 @@ Variables set in the shell override `.env`, so switching providers for one
 run is:
 
 ```bash
-LLM_PROVIDER=ollama npm run agent
+LLM_PROVIDER=ollama npm run cli
 ```
+
+**API server (optional).** Set `API_TOKEN` in `.env` (generate one with
+`openssl rand -base64 32`) and start the server; it listens on
+`http://127.0.0.1:8787` by default:
+
+```bash
+npm run server
+```
+
+Then, with the same token in the shell's `API_TOKEN`:
+
+```bash
+curl http://127.0.0.1:8787/health                     # no token needed
+curl -X POST -H "Authorization: Bearer $API_TOKEN" \
+  http://127.0.0.1:8787/v1/sessions                   # → {"sessionId":"…"}
+curl -N -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" -d '{"text": "Hány óra van?"}' \
+  http://127.0.0.1:8787/v1/sessions/<sessionId>/messages
+curl -X DELETE -H "Authorization: Bearer $API_TOKEN" \
+  http://127.0.0.1:8787/v1/sessions/<sessionId>
+```
+
+A message's answer streams back as server-sent events, named as the agent's
+events; `data` is JSON:
+
+```
+event: text          data: {"text":"Megnézem. "}
+event: tool_call     data: {"name":"get_current_datetime","arguments":"{}"}
+event: tool_result   data: {"name":"get_current_datetime","result":"{…}"}
+event: done          data: {"answer":"Kedd reggel kilenc óra van."}
+event: error         data: {"message":"…"}
+```
+
+A session answers one message at a time (409 while it is busy), a message is
+1–4000 characters, and an unknown or expired session is a 404.
+[Testing the API by hand](docs/api-manual-testing.md) walks through every
+endpoint and the error cases with curl.
 
 **Another persona.** Add `personas/<name>.md` (lowercase letters, digits and
 hyphens), and choose it with `PERSONA=<name>`, in `.env` or for one run:
 
 ```bash
-PERSONA=<name> npm run agent
+PERSONA=<name> npm run cli
 ```
 
 ## Development
@@ -328,7 +406,8 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
   it, other than by deleting the persona's `data/<name>.db`.
 - Prompt injection is mitigated, not prevented: a web page can still try to
   instruct the model, which may then call another tool.
-- Answers are not streamed, and it is a single-user command-line program.
+- It is for a single user: the API has one token and no rate limit. The
+  token and the localhost-only default are what protect it.
 
 ## License
 

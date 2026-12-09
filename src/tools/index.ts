@@ -9,6 +9,7 @@ import { getDateTime } from "./datetime.tool";
 import { geocodeCity } from "./geocode.tool";
 import { createLightControlTool } from "./lights.tool";
 import { createMemoryTools } from "./memory.tool";
+import { wait } from "./wait.tool";
 import { getWeather } from "./weather.tool";
 import { createWebSearchTool } from "./web-search.tool";
 
@@ -32,6 +33,7 @@ export function createTools({
     geocodeCity,
     getWeather,
     getDateTime,
+    wait,
     ...createMemoryTools(facts),
     createArchiveSearchTool(archive),
     ...(tavily ? [createWebSearchTool(tavily)] : []),

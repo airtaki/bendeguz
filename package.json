@@ -9,7 +9,8 @@
     "node": ">=24"
   },
   "scripts": {
-    "agent": "tsx src/main.ts",
+    "cli": "tsx src/cli.ts",
+    "server": "tsx src/server.ts",
     "memory": "tsx src/show-memory.ts",
     "typecheck": "tsc",
     "format": "prettier --write .",
@@ -19,6 +20,8 @@
     "check": "npm run typecheck && npm run format:check && npm test"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.24",
     "mathjs": "^15.3.0",
     "openai": "^7.71.0",
     "zod": "^4.6.7"

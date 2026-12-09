@@ -6,49 +6,12 @@ import type {
 } from "openai/resources/chat/completions";
 import { defineTool } from "../tools/define";
 import { trace } from "../libs/log.lib";
-import { createAgent } from "./agent";
-import type { Llm } from "./client";
+import { createAgent, type AgentEvent } from "./agent";
+import { answer, scriptedLlm, toolCalls } from "./fake-llm";
 
 vi.mock("../libs/log.lib", () => ({ trace: vi.fn() }));
 
 // --- helpers ---------------------------------------------------------------
-
-const answer = (content: string): ChatCompletionMessage => ({
-  role: "assistant",
-  content,
-  refusal: null,
-});
-
-let callId = 0;
-const toolCalls = (
-  ...calls: [name: string, args: object][]
-): ChatCompletionMessage => ({
-  role: "assistant",
-  content: null,
-  refusal: null,
-  tool_calls: calls.map(([name, args]) => ({
-    id: `call_${++callId}`,
-    type: "function" as const,
-    function: { name, arguments: JSON.stringify(args) },
-  })),
-});
-
-/** An LLM that plays back the given replies and records what it was sent. */
-function scriptedLlm(...replies: (ChatCompletionMessage | Error)[]) {
-  const requests: ChatCompletionMessageParam[][] = [];
-  const llm: Llm = {
-    provider: "ollama",
-    model: "fake",
-    async complete({ messages }) {
-      requests.push(structuredClone(messages));
-      const reply = replies.shift();
-      if (!reply) throw new Error("no scripted reply left");
-      if (reply instanceof Error) throw reply;
-      return reply;
-    },
-  };
-  return { llm, requests };
-}
 
 const noted: string[] = [];
 const note = defineTool({
@@ -63,6 +26,12 @@ const note = defineTool({
 
 const lastRequest = (requests: ChatCompletionMessageParam[][]) =>
   requests[requests.length - 1];
+
+const collect = async (events: AsyncIterable<AgentEvent>) => {
+  const all: AgentEvent[] = [];
+  for await (const event of events) all.push(event);
+  return all;
+};
 
 // --- tests -----------------------------------------------------------------
 
@@ -129,6 +98,20 @@ describe("createAgent", () => {
     });
   });
 
+  it("keeps a local model's thinking with its tool call in the history", async () => {
+    const call = {
+      ...toolCalls(["note", { text: "tej" }]),
+      reasoning: "Fel kell írnom.",
+    };
+    const { llm, requests } = scriptedLlm(call, answer("Felírtam."));
+    await createAgent({ llm, tools: [note] }).ask("Írd fel: tej");
+
+    expect(lastRequest(requests)[1]).toMatchObject({
+      role: "assistant",
+      reasoning: "Fel kell írnom.",
+    });
+  });
+
   it("runs several tool calls of one message in order", async () => {
     noted.length = 0;
     const { llm } = scriptedLlm(
@@ -186,6 +169,38 @@ describe("createAgent", () => {
     await expect(agent.ask("elveszik")).rejects.toThrow("connection lost");
     await agent.ask("megvagy?");
     expect(lastRequest(requests)).toEqual([
+      { role: "user", content: "megvagy?" },
+    ]);
+  });
+
+  it("lets the model only answer on its last step", async () => {
+    const { llm, toolChoices } = scriptedLlm(
+      toolCalls(["note", { text: "1" }]),
+      answer("Felírtam az egyet, a többire nem jutott idő."),
+    );
+    const agent = createAgent({ llm, tools: [note], maxSteps: 2 });
+
+    expect(await agent.ask("Írj fel sokat")).toBe(
+      "Felírtam az egyet, a többire nem jutott idő.",
+    );
+    expect(toolChoices).toEqual([undefined, "none"]);
+  });
+
+  it("does not run or keep tool calls made on the last step anyway", async () => {
+    noted.length = 0;
+    const { llm, requests } = scriptedLlm(
+      toolCalls(["note", { text: "késő" }]),
+      answer("Itt vagyok."),
+    );
+    const agent = createAgent({ llm, tools: [note], maxSteps: 1 });
+
+    expect(await agent.ask("végtelen")).toBe(
+      "Reached max steps without a definitive answer",
+    );
+    expect(noted).toEqual([]);
+    await agent.ask("megvagy?");
+    expect(lastRequest(requests)).toEqual([
+      { role: "user", content: "végtelen" },
       { role: "user", content: "megvagy?" },
     ]);
   });
@@ -292,5 +307,94 @@ describe("createAgent with a history budget", () => {
     ]);
     // Trimmed after every turn, so one turn goes at a time.
     expect(trace).toHaveBeenCalledWith("History: forgot 1 old turn");
+  });
+});
+
+describe("createAgent streaming", () => {
+  it("streams the text, also before a tool call, then the call, its result and the answer", async () => {
+    const call = {
+      ...toolCalls(["note", { text: "tej" }]),
+      content: "Felírom. ",
+    };
+    const { llm } = scriptedLlm(call, answer("Kész, felírtam."));
+    const agent = createAgent({ llm, tools: [note] });
+
+    expect(await collect(agent.stream("Írd fel: tej"))).toEqual([
+      { type: "text", text: "Felírom. " },
+      { type: "tool_call", name: "note", arguments: '{"text":"tej"}' },
+      { type: "tool_result", name: "note", result: "noted: tej" },
+      { type: "text", text: "Kész, " },
+      { type: "text", text: "felírtam." },
+      { type: "done", answer: "Kész, felírtam." },
+    ]);
+  });
+
+  it("announces a tool call before tracing it, so the front end can end its line", async () => {
+    vi.mocked(trace).mockClear();
+    const { llm } = scriptedLlm(
+      toolCalls(["note", { text: "tej" }]),
+      answer("Kész."),
+    );
+    const events = createAgent({ llm, tools: [note] }).stream("Írd fel");
+
+    expect((await events.next()).value).toMatchObject({ type: "tool_call" });
+    expect(trace).not.toHaveBeenCalled();
+    await events.next();
+    expect(trace).toHaveBeenCalledWith('→ note {"text":"tej"}');
+    await collect(events);
+  });
+
+  it("streams the give-up message too", async () => {
+    const { llm } = scriptedLlm(toolCalls(["note", { text: "1" }]));
+    const agent = createAgent({ llm, tools: [note], maxSteps: 1 });
+
+    const events = await collect(agent.stream("végtelen"));
+    expect(events.slice(-2)).toEqual([
+      { type: "text", text: "Reached max steps without a definitive answer" },
+      { type: "done", answer: "Reached max steps without a definitive answer" },
+    ]);
+  });
+
+  it("forgets a turn that is not read to the end", async () => {
+    const { llm, requests } = scriptedLlm(
+      answer("Egy hosszú válasz, amit félbeszakítanak."),
+      answer("Itt vagyok."),
+    );
+    const agent = createAgent({ llm, tools: [] });
+
+    const events = agent.stream("első");
+    await events.next();
+    await events.return(undefined);
+    await agent.ask("megvagy?");
+    expect(lastRequest(requests)).toEqual([
+      { role: "user", content: "megvagy?" },
+    ]);
+  });
+
+  it("does not call the model or a tool once cancelled", async () => {
+    noted.length = 0;
+    const controller = new AbortController();
+    const { llm, requests } = scriptedLlm(
+      toolCalls(["note", { text: "egy" }], ["note", { text: "kettő" }]),
+      answer("Kész."),
+    );
+    const events = createAgent({ llm, tools: [note] }).stream("Írd fel", {
+      signal: controller.signal,
+    });
+
+    expect((await events.next()).value).toMatchObject({ type: "tool_call" });
+    await events.next(); // the first note ran
+    controller.abort();
+    await expect(collect(events)).rejects.toThrow(/abort/i);
+    expect(noted).toEqual(["egy"]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("passes the signal on to the model", async () => {
+    const { llm, signals } = scriptedLlm(answer("Szia!"));
+    const { signal } = new AbortController();
+
+    await createAgent({ llm, tools: [] }).ask("Szia", { signal });
+    expect(signals).toEqual([signal]);
   });
 });

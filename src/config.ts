@@ -6,6 +6,16 @@ import type { WizslaConfig } from "./integrations/wizsla/client";
 import { providers, type LlmConfig } from "./llm/client";
 import { personaName } from "./persona";
 
+/** The API server's settings; see `npm run server`. */
+export type ServerConfig = {
+  host: string;
+  port: number;
+  /** The bearer token every /v1 request must carry. */
+  token: string;
+  /** Web pages on other origins that may call the API. */
+  corsOrigins: string[];
+};
+
 export type Config = {
   /** Which persona talks; each has a memory of its own. */
   persona: string;
@@ -14,6 +24,8 @@ export type Config = {
   wizsla?: WizslaConfig;
   /** Missing when Tavily is not configured: web search is then left out. */
   tavily?: TavilyConfig;
+  /** Missing when API_TOKEN is not set: only the command line can run then. */
+  server?: ServerConfig;
 };
 
 const defaultModels = {
@@ -45,6 +57,38 @@ const envSchema = z
     WIZSLA_URL: optional(url.optional()),
     WIZSLA_API_KEY: optional(z.string().optional()),
     TAVILY_API_KEY: optional(z.string().optional()),
+    API_TOKEN: optional(
+      z
+        .string()
+        .min(32, {
+          error:
+            "must be at least 32 characters; generate one with: openssl rand -base64 32",
+        })
+        .optional(),
+    ),
+    API_HOST: optional(z.string().default("127.0.0.1")),
+    API_PORT: optional(
+      z.coerce
+        .number({ error: "must be a port number" })
+        .int({ error: "must be a port number" })
+        .min(1, { error: "must be a port number" })
+        .max(65535, { error: "must be a port number" })
+        .default(8787),
+    ),
+    API_CORS_ORIGINS: optional(
+      z
+        .string()
+        .transform((list) =>
+          list
+            .split(",")
+            .map((origin) => origin.trim())
+            .filter(Boolean),
+        )
+        .pipe(
+          z.array(z.url({ error: "must be a comma-separated list of URLs" })),
+        )
+        .default([]),
+    ),
   })
   .superRefine(
     (env, ctx) => {
@@ -77,7 +121,7 @@ const envSchema = z
 
 /**
  * Reads the settings from the environment, falling back to the project's
- * .env file (the environment wins, so `LLM_PROVIDER=ollama npm run agent`
+ * .env file (the environment wins, so `LLM_PROVIDER=ollama npm run cli`
  * works). process.env itself is left untouched. Reports every problem at once.
  */
 export function loadConfig({
@@ -111,11 +155,21 @@ export function loadConfig({
 
   const tavily = e.TAVILY_API_KEY ? { apiKey: e.TAVILY_API_KEY } : undefined;
 
+  const server = e.API_TOKEN
+    ? {
+        host: e.API_HOST,
+        port: e.API_PORT,
+        token: e.API_TOKEN,
+        corsOrigins: e.API_CORS_ORIGINS,
+      }
+    : undefined;
+
   return {
     persona: e.PERSONA,
     llm,
     ...(wizsla && { wizsla }),
     ...(tavily && { tavily }),
+    ...(server && { server }),
   };
 }
 

@@ -132,6 +132,48 @@ describe("loadConfig", () => {
     );
   });
 
+  it("leaves the server out without an API token", () => {
+    expect(loadConfig({ env: {}, envFile: noFile }).server).toBeUndefined();
+  });
+
+  it("configures the server with its defaults: localhost only, no CORS", () => {
+    const env = { API_TOKEN: "t".repeat(32) };
+    expect(loadConfig({ env, envFile: noFile }).server).toEqual({
+      host: "127.0.0.1",
+      port: 8787,
+      token: "t".repeat(32),
+      corsOrigins: [],
+    });
+  });
+
+  it("reads the server's host, port and allowed origins", () => {
+    const env = {
+      API_TOKEN: "t".repeat(32),
+      API_HOST: "0.0.0.0",
+      API_PORT: "9000",
+      API_CORS_ORIGINS: "https://a.test, https://b.test,",
+    };
+    expect(loadConfig({ env, envFile: noFile }).server).toMatchObject({
+      host: "0.0.0.0",
+      port: 9000,
+      corsOrigins: ["https://a.test", "https://b.test"],
+    });
+  });
+
+  it("rejects a short API token, a bad port and a bad origin", () => {
+    const env = {
+      API_TOKEN: "short",
+      API_PORT: "99999",
+      API_CORS_ORIGINS: "not an origin",
+    };
+    const message = errorOf({ env, envFile: noFile });
+    expect(message).toMatch(/at least 32 characters[^]*→ at API_TOKEN/);
+    expect(message).toMatch(/must be a port number[^]*→ at API_PORT/);
+    expect(message).toMatch(
+      /comma-separated list of URLs[^]*→ at API_CORS_ORIGINS/,
+    );
+  });
+
   it("reports every problem at once", () => {
     const env = {
       LLM_PROVIDER: "gemini",
