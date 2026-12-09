@@ -124,7 +124,9 @@ personas/
   bendeguz.md             the default persona: the system prompt for every model
   proxima.md              another persona, chosen with PERSONA=proxima
 ollama/
-  qwen3.5-9b.Modelfile    runtime settings of a local model, without a persona
+  *.Modelfile             runtime settings of a local model, without a persona:
+                          Qwen 3.5 9B for a laptop; Gemma 4 26B and Qwen 4
+                          35B-A3B for a Mac with 64 GB
 data/
   bendeguz.db             a persona's memory (created on first run, not in git)
 ```
@@ -308,6 +310,11 @@ Modelfile:
 ollama pull qwen3.5:9b
 ollama create bendeguz-qwen -f ollama/qwen3.5-9b.Modelfile
 ```
+
+On a Mac with more memory (they were written for 64 GB), two larger models
+have Modelfiles too: `ollama/gemma4-26b.Modelfile` (`bendeguz-gemma4`) and
+`ollama/qwen4-35b-a3b.Modelfile` (`bendeguz-qwen4`). Each file starts with its
+`pull` and `create` commands; then set `LLM_MODEL` in `.env`.
 
 Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 `.env`, or add a Modelfile for it under `ollama/`.
