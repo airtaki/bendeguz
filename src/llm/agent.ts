@@ -177,18 +177,24 @@ export function createAgent({
    * budget in a turn or two. Then the oldest turns beyond the budget go.
    */
   function endTurn(start: number) {
+    let thought = 0;
     for (let i = start; i < messages.length; i++) {
       if ("reasoning" in messages[i]) {
-        const { reasoning: _, ...rest } = messages[i] as ModelMessage;
+        const { reasoning, ...rest } = messages[i] as ModelMessage;
+        thought += reasoning?.length ?? 0;
         messages[i] = rest;
       }
     }
-    traceTiming();
+    traceTiming(thought);
     forgetOldTurns();
   }
 
-  /** How long the user waited: for the first text, for the whole answer. */
-  function traceTiming() {
+  /**
+   * How long the user waited: for the first text, for the whole answer; and
+   * how much the model thought before, which is what a local model's wait is
+   * mostly made of.
+   */
+  function traceTiming(thoughtChars: number) {
     const seconds = (t: number) =>
       `${((t - timing.start) / 1000).toFixed(1)} s`;
     const first =
@@ -196,8 +202,11 @@ export function createAgent({
         ? "no text"
         : `first text after ${seconds(timing.firstText)}`;
     const calls = `${timing.calls} model call${timing.calls > 1 ? "s" : ""}`;
+    const thought = thoughtChars
+      ? `thought ${thoughtChars.toLocaleString("en-US")} chars, `
+      : "";
     trace(
-      `Timing: ${first}, done after ${seconds(performance.now())}, ${calls}`,
+      `Timing: ${thought}${first}, done after ${seconds(performance.now())}, ${calls}`,
     );
   }
 

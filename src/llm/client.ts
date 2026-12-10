@@ -13,7 +13,17 @@ export type Provider = (typeof providers)[number];
 
 export type LlmConfig =
   | { provider: "openai"; apiKey: string; model: string }
-  | { provider: "ollama"; baseUrl: string; model: string };
+  | {
+      provider: "ollama";
+      baseUrl: string;
+      model: string;
+      /**
+       * Whether the local model thinks before it answers. Thinking can help
+       * with tool calls, but a large model may think for a minute before its
+       * first word.
+       */
+      thinking: boolean;
+    };
 
 export type CompletionRequest = {
   messages: ChatCompletionMessageParam[];
@@ -90,9 +100,11 @@ export type LlmOptions = {
 /**
  * Connects to the configured provider through its OpenAI-compatible API.
  * Ollama's sampling parameters live in the model's Modelfile
- * (ollama/*.Modelfile), so none are sent, and local models keep their default
- * thinking mode. OpenAI gets them here, with thinking turned off: on Chat
- * Completions, OpenAI does not let gpt-6-luna think and call tools at once.
+ * (ollama/*.Modelfile), so none are sent; a local model keeps its default
+ * thinking mode unless thinking is turned off, which Ollama takes as
+ * `reasoning_effort: "none"`. OpenAI gets its parameters here, with thinking
+ * always off: on Chat Completions, OpenAI does not let gpt-6-luna think and
+ * call tools at once.
  */
 export function createLlm(config: LlmConfig, options: LlmOptions = {}): Llm {
   const { client, params } =
@@ -114,7 +126,9 @@ export function createLlm(config: LlmConfig, options: LlmOptions = {}): Llm {
             apiKey: "ollama", // required by the SDK, ignored by Ollama
             ...timeouts.ollama,
           }),
-          params: {} as LlmParams,
+          params: (config.thinking
+            ? {}
+            : { reasoning_effort: "none" }) as LlmParams,
         };
 
   return {

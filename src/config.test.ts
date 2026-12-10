@@ -36,6 +36,7 @@ describe("loadConfig", () => {
         provider: "ollama",
         baseUrl: "http://localhost:11434/v1",
         model: "bendeguz-qwen",
+        thinking: true,
       },
       wizsla: { baseUrl: "https://wizsla.test", apiKey: "wk" },
     });
@@ -129,6 +130,21 @@ describe("loadConfig", () => {
   ])("rejects half a Wizsla configuration: %j", (env, missing) => {
     expect(errorOf({ env, envFile: noFile })).toMatch(
       new RegExp(`is required when WIZSLA_\\w+ is set\\n  → at ${missing}`),
+    );
+  });
+
+  it("turns a local model's thinking off when told to", () => {
+    const env = { LLM_THINKING: "off" };
+    expect(loadConfig({ env, envFile: noFile }).llm).toMatchObject({
+      provider: "ollama",
+      thinking: false,
+    });
+  });
+
+  it("rejects a thinking setting other than on or off", () => {
+    const env = { LLM_THINKING: "igen" };
+    expect(errorOf({ env, envFile: noFile })).toMatch(
+      /must be "on" or "off"[^]*→ at LLM_THINKING/,
     );
   });
 

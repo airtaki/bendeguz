@@ -177,6 +177,9 @@ local model's thinking is not shown, but it stays in the history until the
 turn is over: without it, Qwen tends to write its answer after a tool call
 into its thinking, and the answer comes out empty. Then it is dropped, as
 Gemma's and Qwen's model cards ask, and so that it does not fill the history.
+Thinking can also be turned off with `LLM_THINKING=off`, which Ollama takes as
+`reasoning_effort: "none"`: a large local model may think for a minute before
+its first word, which no streaming can hide.
 
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
@@ -298,7 +301,8 @@ the trace.
 
 **Answers on stdout, traces on stderr.** Tool calls are traced in grey on
 stderr, and after every answer how long it took until the first text and until
-the end, so models can be compared by what the user waits for. `npm run cli
+the end, and how much the model thought before, so models can be compared by
+what the user waits for. `npm run cli
 2>/dev/null` shows only the conversation.
 
 ## Getting started
@@ -322,6 +326,9 @@ ollama create bendeguz-qwen -f ollama/qwen3.5-9b.Modelfile
 On a Mac with more memory, the larger models under `ollama/` were written for
 64 GB. Each file starts with its `pull` and `create` commands; then set
 `LLM_MODEL` in `.env`.
+
+A local model thinks before it answers. Set `LLM_THINKING=off` in `.env` to
+have it answer at once, at the price of weaker tool calls on some models.
 
 Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 `.env`, or add a Modelfile for it under `ollama/`.

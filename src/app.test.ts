@@ -9,7 +9,12 @@ vi.mock("./libs/log.lib", () => ({ trace: vi.fn() }));
 
 const config: Config = {
   persona: "bendeguz",
-  llm: { provider: "ollama", baseUrl: "http://localhost:1/v1", model: "fake" },
+  llm: {
+    provider: "ollama",
+    baseUrl: "http://localhost:1/v1",
+    model: "fake",
+    thinking: true,
+  },
 };
 
 const userTexts = (messages: ChatCompletionMessageParam[]) =>

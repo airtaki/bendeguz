@@ -383,6 +383,22 @@ describe("createAgent timing", () => {
     );
   });
 
+  it("adds how much the model thought, across its calls", async () => {
+    vi.mocked(trace).mockClear();
+    const call = {
+      ...toolCalls(["note", { text: "tej" }]),
+      reasoning: "x".repeat(1200),
+    };
+    const done = { ...answer("Felírtam."), reasoning: "y".repeat(34) };
+    const { llm } = scriptedLlm(call, done);
+    await createAgent({ llm, tools: [note] }).ask("Írd fel: tej");
+    expect(trace).toHaveBeenLastCalledWith(
+      expect.stringMatching(
+        /^Timing: thought 1,234 chars, first text after \d+\.\d s, done after \d+\.\d s, 2 model calls$/,
+      ),
+    );
+  });
+
   it("says so when the model wrote no text", async () => {
     vi.mocked(trace).mockClear();
     const { llm } = scriptedLlm(answer(""));
