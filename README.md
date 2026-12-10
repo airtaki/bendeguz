@@ -125,7 +125,7 @@ personas/
   proxima.md              another persona, chosen with PERSONA=proxima
 ollama/
   *.Modelfile             runtime settings of a local model, without a persona:
-                          Qwen 3.5 9B for a laptop, larger ones for 64 GB
+                          Qwen 3.5 9B for a laptop, Gemma 4 31B for 64 GB
 data/
   bendeguz.db             a persona's memory (created on first run, not in git)
 ```
@@ -143,7 +143,7 @@ beyond its budget.
 **One code path for local and cloud models.** Ollama serves an
 OpenAI-compatible API, so both providers use the official `openai` SDK. The
 difference is reduced to configuration: base URL, key, model and request
-parameters. The agent only sees `llm.complete({ messages, tools })`.
+parameters. The agent only sees `llm.stream({ messages, tools })`.
 
 **One persona for every model, runtime settings per model.** Who the agent is
 does not depend on the model: the persona is a Markdown file the app sends as
@@ -323,9 +323,11 @@ ollama pull qwen3.5:9b
 ollama create bendeguz-qwen -f ollama/qwen3.5-9b.Modelfile
 ```
 
-On a Mac with more memory, the larger models under `ollama/` were written for
-64 GB. Each file starts with its `pull` and `create` commands; then set
-`LLM_MODEL` in `.env`.
+On a Mac with 64 GB, Gemma 4 31B writes much better Hungarian: its
+Modelfile, `ollama/gemma4-31b-mxfp8.Modelfile`, starts with its `pull` and
+`create` commands and the `.env` settings it wants. Mixture-of-experts models,
+with only a few billion parameters at work per token, were tried too and were
+weaker in Hungarian.
 
 A local model thinks before it answers. Set `LLM_THINKING=off` in `.env` to
 have it answer at once, at the price of weaker tool calls on some models.

@@ -1,14 +1,17 @@
-# Runtime settings of Gemma 4 31B (dense: all 31B parameters work on every
-# token) in Ollama's 8-bit MXFP8 build, for a Mac with plenty of memory
-# (written for a 64 GB Mac Studio). The same model and settings as
-# gemma4-31b.Modelfile; only the build differs, so the two can be compared
-# by speed: the q8_0 build runs on llama.cpp, this one is meant for Apple's
-# MLX (`ollama ps` shows which in its RUNNER column). No persona: the persona
-# (personas/*.md) is sent by the app as the system prompt.
+# Runtime settings of Gemma 4 31B in Ollama's 8-bit MXFP8 build, which runs
+# on Apple's MLX; for a Mac with plenty of memory (written for a 64 GB Mac
+# Studio). No persona: the persona (personas/*.md) is sent by the app as the
+# system prompt.
 #
 #   ollama pull gemma4:31b-mxfp8
 #   ollama create bendeguz-gemma4-31b-mxfp8 -f ollama/gemma4-31b-mxfp8.Modelfile
-#   LLM_MODEL=bendeguz-gemma4-31b-mxfp8 in .env
+#   LLM_MODEL=bendeguz-gemma4-31b-mxfp8 and LLM_THINKING=off in .env
+#
+# Why this one: of the local models tried, it writes the best Hungarian.
+# Mixture-of-experts models (Gemma 4 26B, Qwen 4 35B-A3B), with only a few
+# billion parameters at work per token, made grammar mistakes; this model is
+# dense, all 31B parameters work on every token. Its q8_0 build gives the same
+# answers but runs on llama.cpp, more slowly.
 #
 # These parameters live here because Ollama's OpenAI-compatible API cannot set
 # num_ctx, top_k or min_p per request.
@@ -17,17 +20,21 @@ FROM gemma4:31b-mxfp8
 
 # Google's model card asks for temperature 1.0, top_p 0.95, top_k 64 for every
 # use. The temperature is lower here: Hungarian grammar is where a model
-# slips first, and the mixture-of-experts Gemma 4 26B slipped at 1.0. A
-# starting point to compare, not a measured optimum.
+# slips first, and the mixture-of-experts Gemma 4 26B slipped at 1.0.
 PARAMETER temperature 0.7
 PARAMETER top_p 0.95
 PARAMETER top_k 64
-PARAMETER min_p 0
+
+# Leaves out every token less than 5% as likely as the likeliest one. With
+# min_p 0, an ornate Hungarian sentence now and then picked such a token and
+# came out with a word that does not exist (even a capital letter mid-word).
+# Everyday answers hardly change. A first try, still to be checked.
+PARAMETER min_p 0.05
 
 # 32k tokens: room for the persona, the tools, a few web search results and
 # the history. The app's own history budget (llm/agent.ts) is still set for
 # 8k models.
 PARAMETER num_ctx 32768
 
-# Thinking: Gemma 4 thinks only when the system prompt starts with its
-# <|think|> token, which the persona does not; so it answers without thinking.
+# Thinking: Ollama lets this build think before it answers, which costs up to
+# a minute before the first word; LLM_THINKING=off turns it off.
