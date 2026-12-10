@@ -1,0 +1,33 @@
+# Runtime settings of Gemma 4 31B (dense: all 31B parameters work on every
+# token) in Ollama's 8-bit MXFP8 build, for a Mac with plenty of memory
+# (written for a 64 GB Mac Studio). The same model and settings as
+# gemma4-31b.Modelfile; only the build differs, so the two can be compared
+# by speed: the q8_0 build runs on llama.cpp, this one is meant for Apple's
+# MLX (`ollama ps` shows which in its RUNNER column). No persona: the persona
+# (personas/*.md) is sent by the app as the system prompt.
+#
+#   ollama pull gemma4:31b-mxfp8
+#   ollama create bendeguz-gemma4-31b-mxfp8 -f ollama/gemma4-31b-mxfp8.Modelfile
+#   LLM_MODEL=bendeguz-gemma4-31b-mxfp8 in .env
+#
+# These parameters live here because Ollama's OpenAI-compatible API cannot set
+# num_ctx, top_k or min_p per request.
+
+FROM gemma4:31b-mxfp8
+
+# Google's model card asks for temperature 1.0, top_p 0.95, top_k 64 for every
+# use. The temperature is lower here: Hungarian grammar is where a model
+# slips first, and the mixture-of-experts Gemma 4 26B slipped at 1.0. A
+# starting point to compare, not a measured optimum.
+PARAMETER temperature 0.7
+PARAMETER top_p 0.95
+PARAMETER top_k 64
+PARAMETER min_p 0
+
+# 32k tokens: room for the persona, the tools, a few web search results and
+# the history. The app's own history budget (llm/agent.ts) is still set for
+# 8k models.
+PARAMETER num_ctx 32768
+
+# Thinking: Gemma 4 thinks only when the system prompt starts with its
+# <|think|> token, which the persona does not; so it answers without thinking.
