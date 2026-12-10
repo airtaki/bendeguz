@@ -3,6 +3,7 @@ import type {
   GroupCommandResult,
   WizslaClient,
 } from "../integrations/wizsla/client";
+import { executeTool } from "./define";
 import { createLightControlTool } from "./lights.tool";
 
 const rooms = [
@@ -65,10 +66,17 @@ describe("light_control", () => {
     });
   });
 
-  it("passes colour and scene through", async () => {
-    await run({ room: "konyha", color: "#ff8800", scene: "sunset" });
+  it("passes a colour through", async () => {
+    await run({ room: "konyha", color: "#ff8800" });
     expect(wizsla.setRoomState).toHaveBeenCalledWith("kitchen", {
       color: "#ff8800",
+    });
+  });
+
+  it("passes a scene through, switching the lights on with it", async () => {
+    await run({ room: "konyha", state: "on", scene: "sunset" });
+    expect(wizsla.setRoomState).toHaveBeenCalledWith("kitchen", {
+      on: true,
       scene: "sunset",
     });
   });
@@ -115,4 +123,21 @@ describe("light_control schema", () => {
   ])("rejects %j (%s)", (args, _reason) => {
     expect(schema.safeParse(args).success).toBe(false);
   });
+
+  it.each<object>([
+    { color: "#ffb46b", temperature: "warm" },
+    { color: "#ff0000", scene: "romance" },
+    { temperature: "warm", scene: "romance" },
+  ])(
+    "refuses a mix of light settings, telling the model why: %j",
+    async (light) => {
+      const result = await executeTool(
+        [createLightControlTool(wizsla)],
+        "light_control",
+        JSON.stringify({ room: "háló", state: "on", ...light }),
+      );
+      expect(result).toMatch(/Give only one of color, temperature and scene/);
+      expect(wizsla.setRoomState).not.toHaveBeenCalled();
+    },
+  );
 });

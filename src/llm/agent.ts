@@ -9,7 +9,7 @@ import {
   type AnyTool,
 } from "../tools/define";
 import { trace } from "../libs/log.lib";
-import type { Llm } from "./client";
+import type { Llm, ModelMessage } from "./client";
 import { trimHistory } from "./history";
 
 /** What happens while the agent answers, in order. */
@@ -149,6 +149,23 @@ export function createAgent({
     return giveUp;
   }
 
+  /**
+   * Tidies up after a finished turn. The model's thinking is dropped from the
+   * turn: it was needed while the turn ran (Qwen answers empty after a tool
+   * call without it), but Gemma's and Qwen's model cards both ask for final
+   * answers only in the history, and kept thinking would fill the history
+   * budget in a turn or two. Then the oldest turns beyond the budget go.
+   */
+  function endTurn(start: number) {
+    for (let i = start; i < messages.length; i++) {
+      if ("reasoning" in messages[i]) {
+        const { reasoning: _, ...rest } = messages[i] as ModelMessage;
+        messages[i] = rest;
+      }
+    }
+    forgetOldTurns();
+  }
+
   function forgetOldTurns() {
     const { kept, droppedTurns } = trimHistory(messages, historyBudgetChars);
     if (!droppedTurns) return;
@@ -170,10 +187,11 @@ export function createAgent({
     try {
       const answer = yield* runTurn(question, signal);
       finished = true;
-      forgetOldTurns();
+      // Before tidying up, so a front end can end its line before the trace.
       yield { type: "done", answer };
     } finally {
-      if (!finished) messages.length = start;
+      if (finished) endTurn(start);
+      else messages.length = start;
     }
   }
 

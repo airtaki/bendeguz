@@ -125,8 +125,7 @@ personas/
   proxima.md              another persona, chosen with PERSONA=proxima
 ollama/
   *.Modelfile             runtime settings of a local model, without a persona:
-                          Qwen 3.5 9B for a laptop; Gemma 4 26B and Qwen 4
-                          35B-A3B for a Mac with 64 GB
+                          Qwen 3.5 9B for a laptop, larger ones for 64 GB
 data/
   bendeguz.db             a persona's memory (created on first run, not in git)
 ```
@@ -165,18 +164,19 @@ schema change, and two personas can run side by side in two terminals. Even
 the same persona can: the database uses write-ahead logging, and a write
 waits for the other terminal instead of failing.
 
-**Answers stream, as events.** The model's answer is shown as it is
-written, also what it says before a tool call ("I'll check"). The agent
-yields events (text, tool call, tool result, done) that any front end can
-render: the command line prints them, and a voice front end will read them
-aloud. A turn that fails or is cancelled is dropped from the history whole.
-Streamed tool calls are put together by a small builder of our own instead of
-the SDK's stream helper, which parses arguments as they arrive: the agent
-must see the garbled arguments a model sometimes sends, to clean them up
-itself. An aborted stream is an error, never a shorter answer: the SDK would
-end it quietly. A local model's thinking is not shown, but it stays in the
-history with its message: without it, Qwen tends to write its answer after a
-tool call into its thinking, and the answer comes out empty.
+**Answers stream, as events.** The model's answer is shown as it is written,
+also what it says before a tool call ("I'll check"). The agent yields events
+(text, tool call, tool result, done) that any front end can render: the
+command line prints them, and a voice front end will read them aloud. A turn
+that fails or is cancelled is dropped from the history whole. Streamed tool
+calls are put together by a small builder of our own instead of the SDK's
+stream helper, which parses arguments as they arrive: the agent must see the
+garbled arguments a model sometimes sends, to clean them up itself. An aborted
+stream is an error, never a shorter answer: the SDK would end it quietly. A
+local model's thinking is not shown, but it stays in the history until the
+turn is over: without it, Qwen tends to write its answer after a tool call
+into its thinking, and the answer comes out empty. Then it is dropped, as
+Gemma's and Qwen's model cards ask, and so that it does not fill the history.
 
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
@@ -311,10 +311,9 @@ ollama pull qwen3.5:9b
 ollama create bendeguz-qwen -f ollama/qwen3.5-9b.Modelfile
 ```
 
-On a Mac with more memory (they were written for 64 GB), two larger models
-have Modelfiles too: `ollama/gemma4-26b.Modelfile` (`bendeguz-gemma4`) and
-`ollama/qwen4-35b-a3b.Modelfile` (`bendeguz-qwen4`). Each file starts with its
-`pull` and `create` commands; then set `LLM_MODEL` in `.env`.
+On a Mac with more memory, the larger models under `ollama/` were written for
+64 GB. Each file starts with its `pull` and `create` commands; then set
+`LLM_MODEL` in `.env`.
 
 Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 `.env`, or add a Modelfile for it under `ollama/`.

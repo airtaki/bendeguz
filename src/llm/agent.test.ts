@@ -112,6 +112,35 @@ describe("createAgent", () => {
     });
   });
 
+  it("drops the thinking from the history once the turn is over", async () => {
+    const call = {
+      ...toolCalls(["note", { text: "tej" }]),
+      reasoning: "Fel kell írnom.",
+    };
+    const done = { ...answer("Felírtam."), reasoning: "Kész vagyok." };
+    const { llm, requests } = scriptedLlm(call, done, answer("Szívesen."));
+    const agent = createAgent({ llm, tools: [note] });
+
+    await agent.ask("Írd fel: tej");
+    await agent.ask("Köszi");
+    expect(JSON.stringify(lastRequest(requests))).not.toContain("reasoning");
+    expect(lastRequest(requests)).toHaveLength(5);
+  });
+
+  it("traces forgotten turns only after the done event", async () => {
+    vi.mocked(trace).mockClear();
+    const { llm } = scriptedLlm(answer("A".repeat(300)), answer("B"));
+    const agent = createAgent({ llm, tools: [], historyBudgetChars: 200 });
+    await agent.ask("első");
+
+    const events = agent.stream("második");
+    let event = await events.next();
+    while (event.value?.type !== "done") event = await events.next();
+    expect(trace).not.toHaveBeenCalled();
+    await events.next();
+    expect(trace).toHaveBeenCalledWith("History: forgot 1 old turn");
+  });
+
   it("runs several tool calls of one message in order", async () => {
     noted.length = 0;
     const { llm } = scriptedLlm(
