@@ -253,12 +253,18 @@ close enough. The system prompt is not part of the history, so it is never
 forgotten.
 
 **A memory the model curates, within limits the code enforces.** The persona
-saves and rewrites its own facts through tools; they are read from the database for
-every request, so a fact saved a moment ago is already known. Facts are part of
-every request, so their total size is limited. The model may raise the limit
-when asked, but a tool description is only guidance: a fixed maximum in the
-code is what holds, even against a model that was talked into it. For the
-same reason the persona never forgets facts on its own to make room – it asks.
+saves and rewrites its own facts through tools. They go into the system prompt
+when a conversation starts, and again only when old turns are forgotten, since
+the start of the request changes then anyway. So every request starts the same
+as the one before, and the model server reuses what it has already read:
+Ollama keeps it, OpenAI caches it. A local model answers sooner this way; with
+the facts read for every request, every `remember` made it read the whole
+prompt again. A fact saved meanwhile is known all the same, from the model's
+own tool call in the history. Facts are part of every request, so their total
+size is limited. The model may raise the limit when asked, but a tool
+description is only guidance: a fixed maximum in the code is what holds, even
+against a model that was talked into it. For the same reason the persona never
+forgets facts on its own to make room – it asks.
 
 **Searching Hungarian with trigrams.** The archive's full-text index (SQLite
 FTS5) splits text into three-letter parts instead of words, with accents
@@ -291,7 +297,9 @@ facts are shared. Errors are JSON and never show internal details; those go to
 the trace.
 
 **Answers on stdout, traces on stderr.** Tool calls are traced in grey on
-stderr, so `npm run cli 2>/dev/null` shows only the conversation.
+stderr, and after every answer how long it took until the first text and until
+the end, so models can be compared by what the user waits for. `npm run cli
+2>/dev/null` shows only the conversation.
 
 ## Getting started
 

@@ -128,10 +128,10 @@ describe("createAgent", () => {
   });
 
   it("traces forgotten turns only after the done event", async () => {
-    vi.mocked(trace).mockClear();
     const { llm } = scriptedLlm(answer("A".repeat(300)), answer("B"));
     const agent = createAgent({ llm, tools: [], historyBudgetChars: 200 });
     await agent.ask("első");
+    vi.mocked(trace).mockClear();
 
     const events = agent.stream("második");
     let event = await events.next();
@@ -288,22 +288,110 @@ describe("createAgent with a system prompt", () => {
 });
 
 describe("createAgent with a system prompt function", () => {
-  it("calls it for every request, so the prompt can change", async () => {
+  const systemPrompts = (requests: ChatCompletionMessageParam[][]) =>
+    requests.map((r) => r[0].content);
+
+  it("keeps the prompt as it was, so requests start the same", async () => {
     let memory = "semmi";
-    const { llm, requests } = scriptedLlm(answer("A"), answer("B"));
+    const { llm, requests } = scriptedLlm(
+      toolCalls(["note", { text: "kék" }]),
+      answer("A"),
+      answer("B"),
+    );
     const agent = createAgent({
       llm,
-      tools: [],
+      tools: [note],
       systemPrompt: () => `Emlékeid: ${memory}`,
     });
 
     await agent.ask("első");
     memory = "kék";
     await agent.ask("második");
-    expect(requests.map((r) => r[0])).toEqual([
-      { role: "system", content: "Emlékeid: semmi" },
-      { role: "system", content: "Emlékeid: kék" },
+    expect(systemPrompts(requests)).toEqual([
+      "Emlékeid: semmi",
+      "Emlékeid: semmi",
+      "Emlékeid: semmi",
     ]);
+  });
+
+  it("calls it again once old turns are forgotten", async () => {
+    let memory = "semmi";
+    const { llm, requests } = scriptedLlm(
+      answer("A".repeat(300)),
+      answer("B"),
+      answer("C"),
+    );
+    const agent = createAgent({
+      llm,
+      tools: [],
+      systemPrompt: () => `Emlékeid: ${memory}`,
+      historyBudgetChars: 200,
+    });
+
+    await agent.ask("első");
+    memory = "kék";
+    await agent.ask("második");
+    // The last turn is always kept: the first is forgotten after the second.
+    await agent.ask("harmadik");
+    expect(systemPrompts(requests)).toEqual([
+      "Emlékeid: semmi",
+      "Emlékeid: semmi",
+      "Emlékeid: kék",
+    ]);
+  });
+
+  it("calls it again after a turn that failed", async () => {
+    let memory = "semmi";
+    const { llm, requests } = scriptedLlm(answer("A"), answer("B"));
+    const failing = {
+      async *stream() {
+        throw new Error("down");
+      },
+    };
+    let down = false;
+    const agent = createAgent({
+      llm: { ...llm, stream: (r) => (down ? failing.stream() : llm.stream(r)) },
+      tools: [],
+      systemPrompt: () => `Emlékeid: ${memory}`,
+    });
+
+    await agent.ask("első");
+    memory = "kék";
+    down = true;
+    await expect(agent.ask("második")).rejects.toThrow("down");
+    down = false;
+    await agent.ask("harmadik");
+    expect(systemPrompts(requests)).toEqual([
+      "Emlékeid: semmi",
+      "Emlékeid: kék",
+    ]);
+  });
+});
+
+describe("createAgent timing", () => {
+  it("traces how long the first text and the whole answer took", async () => {
+    vi.mocked(trace).mockClear();
+    const { llm } = scriptedLlm(
+      toolCalls(["note", { text: "tej" }]),
+      answer("Felírtam."),
+    );
+    await createAgent({ llm, tools: [note] }).ask("Írd fel: tej");
+    expect(trace).toHaveBeenLastCalledWith(
+      expect.stringMatching(
+        /^Timing: first text after \d+\.\d s, done after \d+\.\d s, 2 model calls$/,
+      ),
+    );
+  });
+
+  it("says so when the model wrote no text", async () => {
+    vi.mocked(trace).mockClear();
+    const { llm } = scriptedLlm(answer(""));
+    await createAgent({ llm, tools: [] }).ask("?");
+    expect(trace).toHaveBeenLastCalledWith(
+      expect.stringMatching(
+        /^Timing: no text, done after \d+\.\d s, 1 model call$/,
+      ),
+    );
   });
 });
 
