@@ -125,8 +125,7 @@ personas/
   proxima.md              another persona, chosen with PERSONA=proxima
 ollama/
   *.Modelfile             runtime settings of a local model, without a persona:
-                          Qwen 3.5 9B for a laptop; Gemma 4 26B and Qwen 4
-                          35B-A3B for a Mac with 64 GB
+                          Qwen 3.5 9B for a laptop, Gemma 4 31B for 64 GB
 data/
   bendeguz.db             a persona's memory (created on first run, not in git)
 ```
@@ -144,7 +143,7 @@ beyond its budget.
 **One code path for local and cloud models.** Ollama serves an
 OpenAI-compatible API, so both providers use the official `openai` SDK. The
 difference is reduced to configuration: base URL, key, model and request
-parameters. The agent only sees `llm.complete({ messages, tools })`.
+parameters. The agent only sees `llm.stream({ messages, tools })`.
 
 **One persona for every model, runtime settings per model.** Who the agent is
 does not depend on the model: the persona is a Markdown file the app sends as
@@ -165,18 +164,22 @@ schema change, and two personas can run side by side in two terminals. Even
 the same persona can: the database uses write-ahead logging, and a write
 waits for the other terminal instead of failing.
 
-**Answers stream, as events.** The model's answer is shown as it is
-written, also what it says before a tool call ("I'll check"). The agent
-yields events (text, tool call, tool result, done) that any front end can
-render: the command line prints them, and a voice front end will read them
-aloud. A turn that fails or is cancelled is dropped from the history whole.
-Streamed tool calls are put together by a small builder of our own instead of
-the SDK's stream helper, which parses arguments as they arrive: the agent
-must see the garbled arguments a model sometimes sends, to clean them up
-itself. An aborted stream is an error, never a shorter answer: the SDK would
-end it quietly. A local model's thinking is not shown, but it stays in the
-history with its message: without it, Qwen tends to write its answer after a
-tool call into its thinking, and the answer comes out empty.
+**Answers stream, as events.** The model's answer is shown as it is written,
+also what it says before a tool call ("I'll check"). The agent yields events
+(text, tool call, tool result, done) that any front end can render: the
+command line prints them, and a voice front end will read them aloud. A turn
+that fails or is cancelled is dropped from the history whole. Streamed tool
+calls are put together by a small builder of our own instead of the SDK's
+stream helper, which parses arguments as they arrive: the agent must see the
+garbled arguments a model sometimes sends, to clean them up itself. An aborted
+stream is an error, never a shorter answer: the SDK would end it quietly. A
+local model's thinking is not shown, but it stays in the history until the
+turn is over: without it, Qwen tends to write its answer after a tool call
+into its thinking, and the answer comes out empty. Then it is dropped, as
+Gemma's and Qwen's model cards ask, and so that it does not fill the history.
+Thinking can also be turned off with `LLM_THINKING=off`, which Ollama takes as
+`reasoning_effort: "none"`: a large local model may think for a minute before
+its first word, which no streaming can hide.
 
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
@@ -253,12 +256,18 @@ close enough. The system prompt is not part of the history, so it is never
 forgotten.
 
 **A memory the model curates, within limits the code enforces.** The persona
-saves and rewrites its own facts through tools; they are read from the database for
-every request, so a fact saved a moment ago is already known. Facts are part of
-every request, so their total size is limited. The model may raise the limit
-when asked, but a tool description is only guidance: a fixed maximum in the
-code is what holds, even against a model that was talked into it. For the
-same reason the persona never forgets facts on its own to make room – it asks.
+saves and rewrites its own facts through tools. They go into the system prompt
+when a conversation starts, and again only when old turns are forgotten, since
+the start of the request changes then anyway. So every request starts the same
+as the one before, and the model server reuses what it has already read:
+Ollama keeps it, OpenAI caches it. A local model answers sooner this way; with
+the facts read for every request, every `remember` made it read the whole
+prompt again. A fact saved meanwhile is known all the same, from the model's
+own tool call in the history. Facts are part of every request, so their total
+size is limited. The model may raise the limit when asked, but a tool
+description is only guidance: a fixed maximum in the code is what holds, even
+against a model that was talked into it. For the same reason the persona never
+forgets facts on its own to make room – it asks.
 
 **Searching Hungarian with trigrams.** The archive's full-text index (SQLite
 FTS5) splits text into three-letter parts instead of words, with accents
@@ -291,7 +300,10 @@ facts are shared. Errors are JSON and never show internal details; those go to
 the trace.
 
 **Answers on stdout, traces on stderr.** Tool calls are traced in grey on
-stderr, so `npm run cli 2>/dev/null` shows only the conversation.
+stderr, and after every answer how long it took until the first text and until
+the end, and how much the model thought before, so models can be compared by
+what the user waits for. `npm run cli
+2>/dev/null` shows only the conversation.
 
 ## Getting started
 
@@ -311,10 +323,14 @@ ollama pull qwen3.5:9b
 ollama create bendeguz-qwen -f ollama/qwen3.5-9b.Modelfile
 ```
 
-On a Mac with more memory (they were written for 64 GB), two larger models
-have Modelfiles too: `ollama/gemma4-26b.Modelfile` (`bendeguz-gemma4`) and
-`ollama/qwen4-35b-a3b.Modelfile` (`bendeguz-qwen4`). Each file starts with its
-`pull` and `create` commands; then set `LLM_MODEL` in `.env`.
+On a Mac with 64 GB, Gemma 4 31B writes much better Hungarian: its
+Modelfile, `ollama/gemma4-31b-mxfp8.Modelfile`, starts with its `pull` and
+`create` commands and the `.env` settings it wants. Mixture-of-experts models,
+with only a few billion parameters at work per token, were tried too and were
+weaker in Hungarian.
+
+A local model thinks before it answers. Set `LLM_THINKING=off` in `.env` to
+have it answer at once, at the price of weaker tool calls on some models.
 
 Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 `.env`, or add a Modelfile for it under `ollama/`.

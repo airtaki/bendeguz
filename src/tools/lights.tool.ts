@@ -10,25 +10,40 @@ export const createLightControlTool = (wizsla: WizslaClient) =>
   defineTool({
     name: "light_control",
     description:
-      "Turn on or off the lights. " +
-      "Set the environment's lighting settings. " +
-      "Use it to control lighting in your environment.",
-    schema: z.object({
-      room: z
-        .string()
-        .describe(
-          "The room name as the user said it, e.g. 'háló', 'nappali', 'konyha'.",
-        ),
-      state: z.enum(["on", "off"]).optional(),
-      brightness: z.number().min(10).max(100).optional().describe("10–100 %"),
-      color: z
-        .string()
-        .regex(/^#[0-9a-fA-F]{6}$/)
-        .optional()
-        .describe("RGB colour as #RRGGBB, e.g. #ff0000 for red"),
-      scene: z.string().optional().describe("Wiz scene name, e.g. 'sunset'"),
-      temperature: z.enum(["warm", "neutral", "cool"]).optional(),
-    }),
+      "Switches the lights of a room on or off, and sets their brightness " +
+      "and light. For the light, give at most one of: temperature for white " +
+      "light (e.g. 'warm' for a warm light), color for a real colour such " +
+      "as red or blue, or scene for a Wiz scene.",
+    schema: z
+      .object({
+        room: z
+          .string()
+          .describe(
+            "The room name as the user said it, e.g. 'háló', 'nappali', 'konyha'.",
+          ),
+        state: z.enum(["on", "off"]).optional(),
+        brightness: z.number().min(10).max(100).optional().describe("10–100 %"),
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .optional()
+          .describe("RGB colour as #RRGGBB, e.g. #ff0000 for red"),
+        scene: z.string().optional().describe("Wiz scene name, e.g. 'sunset'"),
+        temperature: z
+          .enum(["warm", "neutral", "cool"])
+          .optional()
+          .describe("White light: warm, neutral or cool"),
+      })
+      // Wizsla refuses a mix too, but only after a round trip.
+      .refine(
+        ({ color, scene, temperature }) =>
+          [color, scene, temperature].filter((v) => v !== undefined).length <=
+          1,
+        {
+          error:
+            "Give only one of color, temperature and scene: temperature for white light, color for a colour, scene for a Wiz scene.",
+        },
+      ),
     run: async ({ room, state, brightness, color, scene, temperature }) => {
       const command: LightCommand = {};
       if (state) command.on = state === "on";

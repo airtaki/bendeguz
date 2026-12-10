@@ -9,7 +9,7 @@ import {
   type AnyTool,
 } from "../tools/define";
 import { trace } from "../libs/log.lib";
-import type { Llm } from "./client";
+import type { Llm, ModelMessage } from "./client";
 import { trimHistory } from "./history";
 
 /** What happens while the agent answers, in order. */
@@ -51,8 +51,12 @@ export function createAgent({
   tools: AnyTool[];
   /**
    * Sent first in every request; not part of the stored conversation. A
-   * function is called for every request, so the prompt can change between
-   * them (e.g. when the agent saves a new fact to its memory).
+   * function is called again only when the history changes at its start
+   * anyway (old turns forgotten, a turn dropped), so the prompt's text can
+   * change (e.g. the memory), yet every request starts the same as the one
+   * before: the model server reuses what it has already read of it, and a
+   * local model answers sooner. What the agent saves meanwhile, the model
+   * sees in the history, as its own tool calls.
    */
   systemPrompt?: string | (() => string);
   maxSteps?: number;
@@ -66,10 +70,22 @@ export function createAgent({
 }): Agent {
   const messages: ChatCompletionMessageParam[] = [];
   const toolDefs = toOpenAITools(tools);
+  let prompt: string | undefined;
+  let promptStale = true;
   const preamble = (): ChatCompletionMessageParam[] => {
-    const content =
-      typeof systemPrompt === "function" ? systemPrompt() : systemPrompt;
-    return content ? [{ role: "system", content }] : [];
+    if (promptStale) {
+      prompt =
+        typeof systemPrompt === "function" ? systemPrompt() : systemPrompt;
+      promptStale = false;
+    }
+    return prompt ? [{ role: "system", content: prompt }] : [];
+  };
+
+  /** How long the last finished turn took, for the trace. */
+  let timing = {
+    start: 0,
+    firstText: undefined as number | undefined,
+    calls: 0,
   };
 
   /** The model's message as it is kept: with cleaned tool call arguments. */
@@ -101,6 +117,7 @@ export function createAgent({
     signal: AbortSignal | undefined,
   ): AsyncGenerator<AgentEvent, string> {
     messages.push({ role: "user", content: question });
+    timing = { start: performance.now(), firstText: undefined, calls: 0 };
 
     for (let step = 0; step < maxSteps; step++) {
       // A cancelled turn stops at the next step, even if nothing was
@@ -110,14 +127,17 @@ export function createAgent({
       // words what was done and what was left undone.
       const lastStep = step === maxSteps - 1;
       let msg: ChatCompletionMessage | undefined;
+      timing.calls++;
       for await (const chunk of llm.stream({
         messages: [...preamble(), ...messages],
         tools: toolDefs,
         ...(lastStep && { toolChoice: "none" as const }),
         signal,
       })) {
-        if (chunk.type === "text") yield chunk;
-        else msg = chunk.message;
+        if (chunk.type === "text") {
+          timing.firstText ??= performance.now();
+          yield chunk;
+        } else msg = chunk.message;
       }
       if (!msg) throw new Error("The model's answer ended without a message.");
 
@@ -149,10 +169,52 @@ export function createAgent({
     return giveUp;
   }
 
+  /**
+   * Tidies up after a finished turn. The model's thinking is dropped from the
+   * turn: it was needed while the turn ran (Qwen answers empty after a tool
+   * call without it), but Gemma's and Qwen's model cards both ask for final
+   * answers only in the history, and kept thinking would fill the history
+   * budget in a turn or two. Then the oldest turns beyond the budget go.
+   */
+  function endTurn(start: number) {
+    let thought = 0;
+    for (let i = start; i < messages.length; i++) {
+      if ("reasoning" in messages[i]) {
+        const { reasoning, ...rest } = messages[i] as ModelMessage;
+        thought += reasoning?.length ?? 0;
+        messages[i] = rest;
+      }
+    }
+    traceTiming(thought);
+    forgetOldTurns();
+  }
+
+  /**
+   * How long the user waited: for the first text, for the whole answer; and
+   * how much the model thought before, which is what a local model's wait is
+   * mostly made of.
+   */
+  function traceTiming(thoughtChars: number) {
+    const seconds = (t: number) =>
+      `${((t - timing.start) / 1000).toFixed(1)} s`;
+    const first =
+      timing.firstText === undefined
+        ? "no text"
+        : `first text after ${seconds(timing.firstText)}`;
+    const calls = `${timing.calls} model call${timing.calls > 1 ? "s" : ""}`;
+    const thought = thoughtChars
+      ? `thought ${thoughtChars.toLocaleString("en-US")} chars, `
+      : "";
+    trace(
+      `Timing: ${thought}${first}, done after ${seconds(performance.now())}, ${calls}`,
+    );
+  }
+
   function forgetOldTurns() {
     const { kept, droppedTurns } = trimHistory(messages, historyBudgetChars);
     if (!droppedTurns) return;
     messages.splice(0, messages.length - kept.length);
+    promptStale = true;
     trace(
       `History: forgot ${droppedTurns} old turn${droppedTurns > 1 ? "s" : ""}`,
     );
@@ -170,10 +232,14 @@ export function createAgent({
     try {
       const answer = yield* runTurn(question, signal);
       finished = true;
-      forgetOldTurns();
+      // Before tidying up, so a front end can end its line before the trace.
       yield { type: "done", answer };
     } finally {
-      if (!finished) messages.length = start;
+      if (finished) endTurn(start);
+      else {
+        messages.length = start;
+        promptStale = true;
+      }
     }
   }
 

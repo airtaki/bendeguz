@@ -14,7 +14,12 @@ const token = "test-token-".padEnd(32, "x");
 const auth = { Authorization: `Bearer ${token}` };
 const config: Config = {
   persona: "bendeguz",
-  llm: { provider: "ollama", baseUrl: "http://localhost:1/v1", model: "fake" },
+  llm: {
+    provider: "ollama",
+    baseUrl: "http://localhost:1/v1",
+    model: "fake",
+    thinking: true,
+  },
 };
 
 /** The API over a real app, with an in-memory database and the given model. */

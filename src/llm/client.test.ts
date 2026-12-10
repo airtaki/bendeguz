@@ -94,6 +94,7 @@ describe("createLlm", () => {
         provider: "ollama",
         baseUrl: "http://ollama.test/v1",
         model: "bendeguz-qwen",
+        thinking: true,
       },
       { safetyIdentifier: "install-1" },
     );
@@ -107,6 +108,19 @@ describe("createLlm", () => {
     expect(body).not.toHaveProperty("temperature");
     expect(body).not.toHaveProperty("reasoning_effort");
     expect(body).not.toHaveProperty("safety_identifier");
+  });
+
+  it("turns a local model's thinking off when told to", async () => {
+    fetchMock.mockResolvedValue(completion());
+    const llm = createLlm({
+      provider: "ollama",
+      baseUrl: "http://ollama.test/v1",
+      model: "bendeguz-qwen",
+      thinking: false,
+    });
+
+    await ask(llm);
+    expect(request().body.reasoning_effort).toBe("none");
   });
 
   it("talks to OpenAI without thinking, with its sampling parameters and the safety identifier", async () => {

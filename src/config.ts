@@ -54,6 +54,9 @@ const envSchema = z
     LLM_MODEL: optional(z.string().optional()),
     OPENAI_API_KEY: optional(z.string().optional()),
     LOCAL_LLM_URL: optional(url.default(defaultOllamaUrl)),
+    LLM_THINKING: optional(
+      z.enum(["on", "off"], { error: 'must be "on" or "off"' }).default("on"),
+    ),
     WIZSLA_URL: optional(url.optional()),
     WIZSLA_API_KEY: optional(z.string().optional()),
     TAVILY_API_KEY: optional(z.string().optional()),
@@ -146,6 +149,7 @@ export function loadConfig({
           provider: "ollama",
           baseUrl: e.LOCAL_LLM_URL,
           model: e.LLM_MODEL ?? defaultModels.ollama,
+          thinking: e.LLM_THINKING === "on",
         };
 
   const wizsla =
