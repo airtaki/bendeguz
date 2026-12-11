@@ -3,6 +3,7 @@ import { parseEnv } from "node:util";
 import { z } from "zod";
 import { defaultElevenLabsModel } from "./integrations/elevenlabs";
 import { defaultElevenLabsSttModel } from "./integrations/elevenlabs-stt";
+import { defaultWhisperPort } from "./integrations/whisper";
 import type { TavilyConfig } from "./integrations/tavily";
 import type { WizslaConfig } from "./integrations/wizsla/client";
 import { providers, type LlmConfig } from "./llm/client";
@@ -43,8 +44,7 @@ const defaultModels = {
 const defaultOllamaUrl = "http://localhost:11434/v1";
 /** Port 5000, Piper's own default, is taken by AirPlay on macOS. */
 const defaultPiperUrl = "http://127.0.0.1:8788";
-/** whisper-server's own default, 8080, is a common one; next to Piper's. */
-const defaultWhisperUrl = "http://127.0.0.1:8789";
+const defaultWhisperUrl = `http://127.0.0.1:${defaultWhisperPort}`;
 
 /** An empty value (e.g. `LLM_MODEL=`) counts as not set. */
 const optional = <T extends z.ZodType>(schema: T) =>

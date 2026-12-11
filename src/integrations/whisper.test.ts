@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parseWav } from "../voice/wav";
-import { createWhisperStt } from "./whisper";
+import { createWhisperStt, requireModel, whisperServerArgs } from "./whisper";
 
 const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal("fetch", fetchMock);
@@ -74,5 +74,32 @@ describe("createWhisperStt", () => {
     const transcribing = stt().transcribe(audio, { signal: cancel.signal });
     cancel.abort(new Error("cancelled"));
     await expect(transcribing).rejects.toThrow("cancelled");
+  });
+});
+
+describe("whisperServerArgs", () => {
+  it("starts the server on localhost, in Hungarian, with the silence dropped", () => {
+    const args = whisperServerArgs({ model: "small", port: 8790 }).join(" ");
+    expect(args).toContain("--host 127.0.0.1 --port 8790");
+    expect(args).toContain("-m data/models/whisper/ggml-small.bin");
+    expect(args).toContain("-l hu");
+    expect(args).toContain("--suppress-nst");
+    expect(args).toMatch(
+      /--vad -vm data\/models\/whisper\/ggml-silero-[\d.v]+\.bin/,
+    );
+  });
+
+  it("refuses a model name that could leave the models folder", () => {
+    expect(() =>
+      whisperServerArgs({ model: "../../secret", port: 8790 }),
+    ).toThrow("Not a model name: ../../secret");
+  });
+});
+
+describe("requireModel", () => {
+  it("says to download a model that is not there", async () => {
+    await expect(requireModel("no-such-model")).rejects.toThrow(
+      "No data/models/whisper/ggml-no-such-model.bin: download it first (see the README).",
+    );
   });
 });

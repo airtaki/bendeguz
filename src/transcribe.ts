@@ -7,19 +7,16 @@
 //   npm run transcribe -- recording.m4a
 //   npm run transcribe -- --mic
 
-import { spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { loadConfig } from "./config";
+import { decodeAudio, ffmpeg, pcmOutputArgs } from "./libs/ffmpeg.lib";
 import { trace } from "./libs/log.lib";
 import { createStt, sttFormat, transcribe, type SttEngine } from "./voice/stt";
 
 /** The longest recording from the microphone, as in the web client. */
 const maxMicSeconds = 30;
 /** ffmpeg's output: raw PCM in the format a speech engine hears. */
-const pcmOutput = [
-  ...["-ac", "1", "-ar", String(sttFormat.sampleRate)],
-  ...["-f", "s16le", "pipe:1"],
-];
+const pcmOutput = pcmOutputArgs(sttFormat);
 
 const [source, ...rest] = process.argv.slice(2);
 if (!source || rest.length > 0) {
@@ -35,45 +32,6 @@ try {
 } catch (e) {
   console.error(e instanceof Error ? e.message : e);
   process.exit(1);
-}
-
-/**
- * Runs ffmpeg and returns what it writes to stdout. `stop`, if given, is
- * called with a function that ends the recording early.
- */
-function ffmpeg(
-  args: string[],
-  stop?: (end: () => void) => void,
-): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      "ffmpeg",
-      ["-hide_banner", "-loglevel", "error", ...args],
-      {
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    const out: Buffer[] = [];
-    let errors = "";
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => (errors += chunk));
-    child.on("error", (e: NodeJS.ErrnoException) =>
-      reject(
-        e.code === "ENOENT"
-          ? new Error("ffmpeg is needed: brew install ffmpeg")
-          : e,
-      ),
-    );
-    child.on("close", (code, signal) => {
-      // Stopped by us (SIGINT): ffmpeg finishes the recording and exits 255.
-      if (code === 0 || signal || code === 255) {
-        resolve(new Uint8Array(Buffer.concat(out)));
-      } else {
-        reject(new Error(`ffmpeg failed: ${errors.trim() || `exit ${code}`}`));
-      }
-    });
-    stop?.(() => child.kill("SIGINT"));
-  });
 }
 
 /** Records the Mac's default microphone until Enter, or 30 seconds. */
@@ -97,9 +55,7 @@ async function record(): Promise<Uint8Array> {
 
 try {
   const audio =
-    source === "--mic"
-      ? await record()
-      : await ffmpeg(["-nostdin", "-i", source, ...pcmOutput]);
+    source === "--mic" ? await record() : await decodeAudio(source, sttFormat);
   const seconds = audio.length / 2 / sttFormat.sampleRate;
   const started = performance.now();
   const text = await transcribe(engine, audio);

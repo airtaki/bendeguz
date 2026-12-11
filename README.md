@@ -106,6 +106,8 @@ src/
   server.ts               the HTTP API server (npm run server)
   speak.ts                one question, answered aloud (npm run speak)
   transcribe.ts           a recording written down (npm run transcribe)
+  whisper.ts              starts whisper.cpp's server (npm run whisper)
+  stt-bench.ts            measures speech recognition (npm run stt-bench)
   voice-client.ts         one question over the voice socket (npm run voice)
   app.ts                  wires everything together, starts conversations
   turn.ts                 runTurn: one answer streamed, spoken and archived
@@ -138,7 +140,7 @@ src/
     tavily.ts             web search
     elevenlabs.ts         streaming text-to-speech over a WebSocket
     piper.ts              local text-to-speech, a request per sentence
-    whisper.ts            local speech-to-text, through whisper.cpp's server
+    whisper.ts            local speech-to-text: whisper.cpp's server, started and called
     elevenlabs-stt.ts     speech-to-text with ElevenLabs Scribe
     wizsla/
       client.ts           typed client for the lights API
@@ -149,7 +151,11 @@ src/
     tts.ts                the TtsEngine interface, createTts
     stt.ts                the SttEngine interface, createStt, the silence check
     wav.ts                writes and reads WAV files
+  bench/
+    common-voice.ts       reads Common Voice, takes a fixed sample
+    wer.ts                word and character error rates
   libs/
+    ffmpeg.lib.ts         any audio file, or the microphone, as raw PCM
     http.lib.ts           fetch with a timeout that validates every response
     log.lib.ts            trace output on stderr
     print.lib.ts          prints a streamed answer on stdout
@@ -172,6 +178,8 @@ data/
   bendeguz.db             a persona's memory (created on first run, not in git)
   voices/                 Piper's voices (downloaded, not in git)
   models/whisper/         whisper.cpp's models (downloaded, not in git)
+  cv-corpus-…/hu/         Common Voice, to measure with (downloaded, not in git)
+  bench/                  measurements: every clip, and the audio converted once
 ```
 
 **The agent loop.** Each question is added to the conversation and sent to the
@@ -266,6 +274,22 @@ its training data, such as "Köszönöm, hogy megnézted!". So a recording that
 is too short or too quiet never reaches the engine, the server drops the
 silent parts (voice activity detection) and leaves out tokens that are not
 speech, and nothing heard is an empty answer, not a question.
+
+**A speech model chosen by measurement.** Whisper comes in sizes from tiny
+to large, and each in quantised builds; which is good enough in Hungarian,
+and fast enough on a given machine, is measured, not guessed.
+`npm run stt-bench` runs each model on the same fixed sample of Common
+Voice's Hungarian test set (sentences read by over a thousand volunteers,
+none of them seen in training) and reports the word and character error
+rates with the time per clip. The sample is chosen by a hash of the file
+names, so it is the same on every machine; every model gets a server of its
+own, started like `npm run whisper`, and goes through the same code as
+Bendegúz. The comparison has known weaknesses: a model that writes "40"
+where "negyven" was read counts as wrong (the report says how often digits
+came up); a compound written apart ("nagy mértékben" for "nagymértékben")
+is two word errors, so in Hungarian the character error rate tells more;
+and Common Voice is read sentences, not spoken commands, so it ranks the
+models rather than predicting their accuracy at home.
 
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
@@ -530,6 +554,22 @@ recording, or what the Mac's microphone hears until Enter:
 npm run transcribe -- recording.m4a
 npm run transcribe -- --mic
 ```
+
+To compare models, download
+[Common Voice's Hungarian corpus](https://mozilladatacollective.com/datasets/cmu5wq4u200dknq072xswzofb)
+(an account and its terms are needed; it may not be shared further), and
+unpack the archive into `data/`, as `data/cv-corpus-<version>-<date>/hu`;
+the newest release there is used, or another folder given with `--corpus`.
+Then measure the downloaded models on a
+fixed sample of 500 clips; a server of the bench's own is started for each.
+`elevenlabs` measures Scribe too, at about 330 credits a minute of audio:
+
+```bash
+npm run stt-bench -- small large-v3-turbo-q5_0
+npm run stt-bench -- --clips 100 elevenlabs
+```
+
+It prints a table, and saves what was heard in every clip to `data/bench/`.
 
 Then start a conversation (an empty line exits):
 
