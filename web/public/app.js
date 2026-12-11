@@ -59,8 +59,12 @@ let socket;
 let connecting = false;
 /** @type {Turn | undefined} */
 let turn;
+/** @type {AudioContext | undefined} */
+let audio;
 /** @type {ReturnType<typeof createSpeechPlayer> | undefined} */
 let player;
+/** How long a cancel may go unanswered before the socket is given up. */
+const cancelWaitMs = 3000;
 
 class HttpError extends Error {
   /**
@@ -130,6 +134,18 @@ async function openSocket() {
   ws.onclose = onClose;
   socket = ws;
   return ws;
+}
+
+/**
+ * Closes the socket without hearing from it again; the next question opens
+ * a new one.
+ */
+function dropSocket() {
+  if (!socket) return;
+  socket.onmessage = null;
+  socket.onclose = null;
+  socket.close();
+  socket = undefined;
 }
 
 /**
@@ -232,16 +248,41 @@ function finishTurn() {
   render();
 }
 
+/**
+ * The speech player. Sound may only start after the user did something, so
+ * this is called from a click or a key press.
+ *
+ * Locking an iPhone stops its audio output ("interrupted" in Safari), and
+ * resuming it is not reliable afterwards, so an output that is not running
+ * is replaced by a new one, made here, in the user's gesture.
+ */
+function speechPlayer() {
+  if (audio && audio.state !== "running") {
+    player?.stop();
+    void audio.close().catch(() => {});
+    audio = undefined;
+    player = undefined;
+  }
+  if (!audio) {
+    // On an iPhone, Web Audio is muted by the silent switch by default; the
+    // answer is what the user asked for, so it plays like music does.
+    const { audioSession } =
+      /** @type {Navigator & { audioSession?: { type: string } }} */ (
+        navigator
+      );
+    if (audioSession) audioSession.type = "playback";
+    audio = new AudioContext();
+    if (audio.state !== "running") void audio.resume();
+  }
+  player ??= createSpeechPlayer(audio, { onIdle: render });
+  return player;
+}
+
 /** Asks the question on the voice socket. */
 async function ask() {
   const question = questionInput.value.trim();
   if (!question || turn) return;
-  // Sound may only start after the user did something, as here.
-  if (!player) {
-    const context = new AudioContext();
-    player = createSpeechPlayer(context, { onIdle: render });
-  }
-  player.stop(); // a new question silences the last answer
+  speechPlayer().stop(); // a new question silences the last answer
   addLine("user", question);
   questionInput.value = "";
   turn = { audio: false, silenced: false };
@@ -263,11 +304,22 @@ async function ask() {
   }
 }
 
-/** Stops the answer and its speech. */
+/**
+ * Stops the answer and its speech. If the server does not confirm in time,
+ * the connection is likely gone (the phone changed networks, say), and the
+ * answer is given up here.
+ */
 function stop() {
   if (turn) {
-    turn.silenced = true;
+    const stopped = turn;
+    stopped.silenced = true;
     socket?.send(JSON.stringify({ type: "cancel" }));
+    setTimeout(() => {
+      if (turn !== stopped) return;
+      dropSocket();
+      addLine("note", "Megszakítva.");
+      finishTurn();
+    }, cancelWaitMs);
   }
   player?.stop();
   render();
@@ -277,8 +329,7 @@ function stop() {
 function logout(message = "") {
   if (sessionId)
     void call("DELETE", `/v1/sessions/${sessionId}`).catch(() => {});
-  socket?.close();
-  socket = undefined;
+  dropSocket();
   sessionId = undefined;
   turn = undefined;
   player?.stop();
@@ -335,6 +386,12 @@ questionInput.addEventListener("keydown", (event) => {
 });
 stopButton.addEventListener("click", stop);
 logoutButton.addEventListener("click", () => logout());
+// Back from a locked screen or another app: the socket may have died without
+// a word (a phone drops it, or changes networks), so the next question opens
+// a new one. An answer still coming keeps its socket.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !turn) dropSocket();
+});
 // The session is not needed once the page is gone; it would end idle anyway.
 addEventListener("pagehide", () => {
   if (!sessionId) return;

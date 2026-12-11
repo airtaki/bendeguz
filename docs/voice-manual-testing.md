@@ -60,6 +60,20 @@ In the browser's developer tools, the console shows no Content Security
 Policy errors, and the page's response headers include
 `Content-Security-Policy`.
 
+## From a phone
+
+Set up Tailscale as in the README ("From a phone"), open the server's
+`https://<machine>.<tailnet>.ts.net` address on the phone and sign in.
+
+| Check              | How                                                       | Expected                                                                            |
+| ------------------ | --------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| An answer          | Ask "Hány óra van most?"                                  | The answer is written and spoken on the phone                                       |
+| Silent switch      | Turn on the iPhone's silent switch, then ask              | The answer is still spoken                                                          |
+| Locked screen      | Lock the phone for a minute, unlock, ask                  | It answers; the server traces a new `GET /v1/voice` for the same session            |
+| Another network    | Turn off Wi-Fi in Settings, come back to the page, ask    | It answers                                                                          |
+| No network at all  | Ask for a long story, turn on airplane mode, press "Állj" | "Megszakítva." within a few seconds; with the network back, the next question works |
+| Not in the tailnet | Turn off Tailscale on the phone, open the address         | No connection                                                                       |
+
 ## The socket without a client
 
 With the token in the shell, as in [Testing the API by hand](api-manual-testing.md):

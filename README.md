@@ -396,6 +396,19 @@ plays through the Web Audio API: each PCM chunk is scheduled right after the
 one before, so playback starts with the first sentence and the pieces join
 without gaps; the stop button also silences what is already scheduled.
 
+**The phone through Tailscale.** The server keeps listening on localhost
+only; a phone reaches it through Tailscale, with `tailscale serve` in front
+of it. That gives one HTTPS address with a valid certificate, the same at
+home and away, open to the devices of one tailnet and nobody else, without
+an open port on the router or a self-signed certificate on the phone. Plain
+HTTP on the home network (`API_HOST`) would carry the token unencrypted over
+Wi-Fi, and browsers allow the microphone on secure origins only, so it would
+not do for speech either. The token is still required behind Tailscale. The
+web client allows for a phone: it plays speech even with the silent switch
+on, resumes the audio a locked screen suspended, opens a fresh socket when
+the page comes back into view, and if a stop goes unanswered for three
+seconds, it gives up the connection rather than waiting for a dead one.
+
 **Answers on stdout, traces on stderr.** Tool calls are traced in grey on
 stderr, and after every answer how long it took until the first text and until
 the end, and how much the model thought before, so models can be compared by
@@ -569,6 +582,25 @@ in with the API token, and ask: the answer is written and, with
 [Testing the voice by hand](docs/voice-manual-testing.md) walks through the
 web client, `npm run voice` and the voice socket's error cases.
 
+**From a phone.** Install [Tailscale](https://tailscale.com/download) on the
+machine running the server and on the phone, signed in to the same tailnet.
+In the admin console's DNS page, turn on MagicDNS and HTTPS certificates
+(this publishes the machine names in public certificate logs). Then, on the
+server's machine, with `API_HOST` left empty:
+
+```bash
+tailscale serve --bg 8787
+```
+
+It keeps serving after a restart. `tailscale serve status` shows the address,
+`https://<machine>.<tailnet>.ts.net`: open it on the phone and sign in with
+the token. On macOS the command is part of the Tailscale app
+(`/Applications/Tailscale.app/Contents/MacOS/Tailscale`). To stop serving:
+
+```bash
+tailscale serve --https=443 off
+```
+
 **Another persona.** Add `personas/<name>.md` (lowercase letters, digits and
 hyphens), and choose it with `PERSONA=<name>`, in `.env` or for one run:
 
@@ -605,7 +637,8 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
   with a pause. Piper reads units letter by letter: "°C" as "fok cé", "km/h"
   as "kilométer per há".
 - It is for a single user: the API has one token and no rate limit. The
-  token and the localhost-only default are what protect it.
+  token and the localhost-only default are what protect it. The web client
+  keeps the token for one tab, so a phone asks for it in every new tab.
 
 ## License
 
