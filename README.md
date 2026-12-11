@@ -105,6 +105,7 @@ src/
   cli.ts                  the command line: runs the prompt loop (npm run cli)
   server.ts               the HTTP API server (npm run server)
   speak.ts                one question, answered aloud (npm run speak)
+  transcribe.ts           a recording written down (npm run transcribe)
   voice-client.ts         one question over the voice socket (npm run voice)
   app.ts                  wires everything together, starts conversations
   turn.ts                 runTurn: one answer streamed, spoken and archived
@@ -137,6 +138,8 @@ src/
     tavily.ts             web search
     elevenlabs.ts         streaming text-to-speech over a WebSocket
     piper.ts              local text-to-speech, a request per sentence
+    whisper.ts            local speech-to-text, through whisper.cpp's server
+    elevenlabs-stt.ts     speech-to-text with ElevenLabs Scribe
     wizsla/
       client.ts           typed client for the lights API
       rooms.ts            free-form (Hungarian) room name resolution
@@ -144,6 +147,7 @@ src/
     sentences.ts          createSentenceChunker: streamed text → sentences
     speech.ts             createSpeech: an answer's events → audio, in order
     tts.ts                the TtsEngine interface, createTts
+    stt.ts                the SttEngine interface, createStt, the silence check
     wav.ts                writes and reads WAV files
   libs/
     http.lib.ts           fetch with a timeout that validates every response
@@ -167,6 +171,7 @@ ollama/
 data/
   bendeguz.db             a persona's memory (created on first run, not in git)
   voices/                 Piper's voices (downloaded, not in git)
+  models/whisper/         whisper.cpp's models (downloaded, not in git)
 ```
 
 **The agent loop.** Each question is added to the conversation and sent to the
@@ -249,6 +254,18 @@ when it does not have the one asked for, with nothing but a log line, so
 the engine checks the voice once before the first sentence and refuses an
 unknown one. Piper is installed with [uv](https://docs.astral.sh/uv/) on
 Python 3.14: onnxruntime, which it runs on, has no build for 3.15 yet.
+
+**Speech recognition, a recording at a time.** Questions are spoken while a
+button is held, so the whole recording is there when the button is let go:
+it goes to the speech engine in one piece, with no streaming to build. Both
+engines hear the same format, 16 kHz mono PCM, so neither converts. The local
+one is whisper.cpp's own server, kept apart like Piper: the model stays
+loaded, and the language is sent with every request. Whisper does not answer
+silence with nothing: it makes up a sentence that sounded like an ending in
+its training data, such as "Köszönöm, hogy megnézted!". So a recording that
+is too short or too quiet never reaches the engine, the server drops the
+silent parts (voice activity detection) and leaves out tokens that are not
+speech, and nothing heard is an empty answer, not a question.
 
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
@@ -489,6 +506,29 @@ audio:
 
 ```bash
 npm run speak -- "Milyen idő van Budapesten?"
+```
+
+**Speech recognition (optional), locally.** Install whisper.cpp and ffmpeg,
+download a model and the voice activity detector into `data/models/whisper/`,
+and start whisper.cpp's server; it listens on `127.0.0.1:8789`:
+
+```bash
+brew install whisper-cpp ffmpeg
+mkdir -p data/models/whisper
+curl -L -o data/models/whisper/ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+curl -L -o data/models/whisper/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+npm run whisper
+```
+
+Then set `STT_ENGINE=whisper`. Another downloaded model is named last, e.g.
+`npm run whisper small` for `ggml-small.bin`. In the cloud, set
+`STT_ENGINE=elevenlabs` instead: ElevenLabs Scribe, with the same key as
+speech, if it has the `speech_to_text` permission. To try it, write down a
+recording, or what the Mac's microphone hears until Enter:
+
+```bash
+npm run transcribe -- recording.m4a
+npm run transcribe -- --mic
 ```
 
 Then start a conversation (an empty line exits):

@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { z } from "zod";
 import { defaultElevenLabsModel } from "./integrations/elevenlabs";
+import { defaultElevenLabsSttModel } from "./integrations/elevenlabs-stt";
 import type { TavilyConfig } from "./integrations/tavily";
 import type { WizslaConfig } from "./integrations/wizsla/client";
 import { providers, type LlmConfig } from "./llm/client";
 import { personaName } from "./persona";
+import { sttEngines, type SttConfig } from "./voice/stt";
 import { ttsEngines, type TtsConfig } from "./voice/tts";
 
 /** The API server's settings; see `npm run server`. */
@@ -30,6 +32,8 @@ export type Config = {
   server?: ServerConfig;
   /** Missing when TTS_ENGINE is not set: answers are then text only. */
   tts?: TtsConfig;
+  /** Missing when STT_ENGINE is not set: questions are then typed only. */
+  stt?: SttConfig;
 };
 
 const defaultModels = {
@@ -39,6 +43,8 @@ const defaultModels = {
 const defaultOllamaUrl = "http://localhost:11434/v1";
 /** Port 5000, Piper's own default, is taken by AirPlay on macOS. */
 const defaultPiperUrl = "http://127.0.0.1:8788";
+/** whisper-server's own default, 8080, is a common one; next to Piper's. */
+const defaultWhisperUrl = "http://127.0.0.1:8789";
 
 /** An empty value (e.g. `LLM_MODEL=`) counts as not set. */
 const optional = <T extends z.ZodType>(schema: T) =>
@@ -76,6 +82,15 @@ const envSchema = z
     ELEVENLABS_MODEL: optional(z.string().default(defaultElevenLabsModel)),
     PIPER_URL: optional(url.default(defaultPiperUrl)),
     PIPER_VOICE: optional(z.string().default("hu_HU-imre-medium")),
+    STT_ENGINE: optional(
+      z
+        .enum(sttEngines, { error: `must be one of: ${sttEngines.join(", ")}` })
+        .optional(),
+    ),
+    WHISPER_URL: optional(url.default(defaultWhisperUrl)),
+    ELEVENLABS_STT_MODEL: optional(
+      z.string().default(defaultElevenLabsSttModel),
+    ),
     API_TOKEN: optional(
       z
         .string()
@@ -147,6 +162,13 @@ const envSchema = z
           }
         }
       }
+      if (env.STT_ENGINE === "elevenlabs" && !env.ELEVENLABS_API_KEY) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["ELEVENLABS_API_KEY"],
+          message: "is required when STT_ENGINE=elevenlabs",
+        });
+      }
     },
     // Run even if a field failed, to report every problem at once.
     { when: () => true },
@@ -210,6 +232,17 @@ export function loadConfig({
         ? { engine: "piper", baseUrl: e.PIPER_URL, voice: e.PIPER_VOICE }
         : undefined;
 
+  const stt: SttConfig | undefined =
+    e.STT_ENGINE === "whisper"
+      ? { engine: "whisper", baseUrl: e.WHISPER_URL }
+      : e.STT_ENGINE === "elevenlabs"
+        ? {
+            engine: "elevenlabs",
+            apiKey: e.ELEVENLABS_API_KEY!,
+            model: e.ELEVENLABS_STT_MODEL,
+          }
+        : undefined;
+
   return {
     persona: e.PERSONA,
     llm,
@@ -217,6 +250,7 @@ export function loadConfig({
     ...(tavily && { tavily }),
     ...(server && { server }),
     ...(tts && { tts }),
+    ...(stt && { stt }),
   };
 }
 
