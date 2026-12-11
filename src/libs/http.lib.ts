@@ -13,17 +13,7 @@ export async function fetchJson<S extends z.ZodType>(
   schema: S,
   init: RequestInit = {},
 ): Promise<z.infer<S>> {
-  const res = await fetch(url, {
-    ...init,
-    signal: init.signal ?? AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    const body = (await res.text().catch(() => "")).slice(0, 500);
-    throw new Error(
-      `HTTP ${res.status} ${res.statusText} from ${url}${body ? `: ${body}` : ""}`,
-    );
-  }
-
+  const res = await fetchOk(url, init);
   let json: unknown;
   try {
     json = await res.json();
@@ -37,4 +27,31 @@ export async function fetchJson<S extends z.ZodType>(
     );
   }
   return parsed.data;
+}
+
+/** fetch for a binary body (e.g. audio): fails like fetchJson. */
+export async function fetchBytes(
+  url: string | URL,
+  init: RequestInit = {},
+): Promise<Uint8Array> {
+  const res = await fetchOk(url, init);
+  return new Uint8Array(await res.arrayBuffer());
+}
+
+/**
+ * fetch with a timeout (unless the caller brings a signal of its own) that
+ * throws on a non-2xx answer, with the start of its body.
+ */
+async function fetchOk(url: string | URL, init: RequestInit) {
+  const res = await fetch(url, {
+    ...init,
+    signal: init.signal ?? AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    const body = (await res.text().catch(() => "")).slice(0, 500);
+    throw new Error(
+      `HTTP ${res.status} ${res.statusText} from ${url}${body ? `: ${body}` : ""}`,
+    );
+  }
+  return res;
 }

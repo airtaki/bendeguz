@@ -1,29 +1,22 @@
+import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
+import { secureHeaders } from "hono/secure-headers";
 import { streamSSE } from "hono/streaming";
+import type { UpgradeWebSocket } from "hono/ws";
 import { z } from "zod";
 import type { Session } from "../app";
 import { trace } from "../libs/log.lib";
-import { SafetyBlockError } from "../llm/client";
+import { runTurn } from "../turn";
+import type { TtsEngine } from "../voice/tts";
+import { clientMessage, maxMessageChars, messageText } from "./protocol";
 import type { SessionStore } from "./sessions";
+import { createTicketStore } from "./tickets";
+import { voiceSocket } from "./voice";
 
-export const maxMessageChars = 4000;
-
-const messageBody = z.object({
-  text: z.string().trim().min(1).max(maxMessageChars),
-});
-
-/**
- * What the client is told when an answer fails. A safety block's message
- * tells the user what to do; anything else may hold internal details
- * (addresses, paths), so it goes to the trace only.
- */
-const clientMessage = (e: unknown) =>
-  e instanceof SafetyBlockError
-    ? e.message
-    : "The answer failed; the server's log has the details.";
+const messageBody = z.object({ text: messageText });
 
 /** Every request on one trace line: method, path, status and time taken. */
 const requestLog: MiddlewareHandler = async (c, next) => {
@@ -35,23 +28,35 @@ const requestLog: MiddlewareHandler = async (c, next) => {
 
 /**
  * The HTTP API, without a server: `server.ts` serves it, tests call its
- * `request()`. Everything under /v1 needs the bearer token; errors are JSON
- * (`{ error }`) and never show internal details.
+ * `request()`. Everything under /v1 needs the bearer token, but the voice
+ * socket, which takes a ticket instead; errors are JSON (`{ error }`) and
+ * never show internal details.
  */
 export function createApi({
   sessions,
   token,
   corsOrigins = [],
+  voice,
+  webRoot,
 }: {
   sessions: SessionStore;
   token: string;
   /** Web pages on other origins that may call the API; none by default. */
   corsOrigins?: string[];
+  /**
+   * The voice socket: the server's WebSocket upgrade, and the engine that
+   * reads the answers aloud (text only without one). No socket without it.
+   */
+  voice?: { upgradeWebSocket: UpgradeWebSocket; tts?: TtsEngine };
+  /** The web client's folder, served at /; no web client without it. */
+  webRoot?: string;
 }): Hono {
   const api = new Hono();
   /** Sessions answering right now: one turn at a time each. */
   const busy = new WeakSet<Session>();
+  const tickets = createTicketStore();
   const unauthorized = { message: { error: "Unauthorized" } };
+  const voicePath = "/v1/voice";
 
   api.use(requestLog);
   // Before the token check: a browser's preflight request carries no token.
@@ -65,17 +70,18 @@ export function createApi({
       }),
     );
   }
-  api.use(
-    "/v1/*",
-    bearerAuth({
-      token,
-      noAuthenticationHeader: unauthorized,
-      // Not "Bearer <token>": a malformed request (400), as RFC 6750 says.
-      invalidAuthenticationHeader: {
-        message: { error: "Malformed Authorization header" },
-      },
-      invalidToken: unauthorized,
-    }),
+  const tokenAuth = bearerAuth({
+    token,
+    noAuthenticationHeader: unauthorized,
+    // Not "Bearer <token>": a malformed request (400), as RFC 6750 says.
+    invalidAuthenticationHeader: {
+      message: { error: "Malformed Authorization header" },
+    },
+    invalidToken: unauthorized,
+  });
+  // The voice socket checks its ticket itself.
+  api.use("/v1/*", (c, next) =>
+    c.req.path === voicePath ? next() : tokenAuth(c, next),
   );
 
   api.get("/health", (c) => c.json({ status: "ok" }));
@@ -119,15 +125,11 @@ export function createApi({
     return streamSSE(c, async (stream) => {
       stream.onAbort(() => cancel.abort());
       try {
-        for await (const event of session.agent.stream(text, {
+        await runTurn(session, text, {
+          onEvent: ({ type, ...data }) =>
+            stream.writeSSE({ event: type, data: JSON.stringify(data) }),
           signal: cancel.signal,
-        })) {
-          const { type, ...data } = event;
-          await stream.writeSSE({ event: type, data: JSON.stringify(data) });
-          if (event.type === "done") {
-            session.conversation.save(text, event.answer);
-          }
-        }
+        });
       } catch (e) {
         if (cancel.signal.aborted) {
           trace("The client went away: answer cancelled.");
@@ -143,6 +145,66 @@ export function createApi({
       }
     });
   });
+
+  if (voice) {
+    /** A ticket to open the session's voice socket, within 30 seconds. */
+    api.post("/v1/sessions/:id/voice", (c) => {
+      const id = c.req.param("id");
+      if (!sessions.get(id)) return c.json({ error: "Session not found" }, 404);
+      return c.json({ ticket: tickets.issue(id) }, 201);
+    });
+
+    /**
+     * The voice socket of the session the ticket was issued for: questions
+     * in, the answer's events and speech out. See voiceSocket.
+     */
+    api.get(voicePath, async (c, next) => {
+      if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+        return c.json({ error: "Expected a WebSocket upgrade" }, 426);
+      }
+      const id = tickets.redeem(c.req.query("ticket") ?? "");
+      if (!id) return c.json({ error: "Unauthorized" }, 401);
+      if (!sessions.get(id)) {
+        return c.json({ error: "Session not found" }, 404);
+      }
+      const upgrade = voice.upgradeWebSocket(() =>
+        voiceSocket({
+          findSession: () => sessions.get(id),
+          tts: voice.tts,
+          busy,
+        }),
+      );
+      return (await upgrade(c, next)) ?? c.body(null, 500);
+    });
+  }
+
+  if (webRoot) {
+    /**
+     * The web client: anyone may load it, only the token makes it work. Its
+     * scripts, styles and connections come from this origin only, and no
+     * other page may frame it.
+     */
+    const pageHeaders = secureHeaders({
+      contentSecurityPolicy: {
+        defaultSrc: ["'self'"],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        baseUri: ["'none'"],
+        formAction: ["'none'"],
+        frameAncestors: ["'none'"],
+      },
+      referrerPolicy: "no-referrer",
+    });
+    api.use("*", async (c, next) => {
+      if (c.req.path === "/health" || c.req.path.startsWith("/v1/")) {
+        return next();
+      }
+      await pageHeaders(c, next);
+      // Always checked again: a new version is used at the next load.
+      if (c.res.ok) c.header("Cache-Control", "no-cache");
+    });
+    api.get("*", serveStatic({ root: webRoot }));
+  }
 
   api.notFound((c) => c.json({ error: "Not found" }, 404));
   api.onError((e, c) => {

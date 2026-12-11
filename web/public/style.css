@@ -1,0 +1,150 @@
+:root {
+  color-scheme: light dark;
+  --muted: #6b7280;
+  --accent: #2563eb;
+  --bubble: rgb(37 99 235 / 12%);
+  --error: #dc2626;
+  font-family:
+    system-ui,
+    -apple-system,
+    sans-serif;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 44rem;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 0 1rem;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 1rem 0 0.5rem;
+  border-bottom: 1px solid rgb(128 128 128 / 25%);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+#status {
+  flex: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+#login {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 2rem 0;
+}
+
+#login input {
+  flex: 1;
+  min-width: 12rem;
+}
+
+#chat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+#transcript {
+  flex: 1;
+  list-style: none;
+  margin: 0;
+  padding: 1rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+#transcript li {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.8rem;
+  background: var(--bubble);
+}
+
+.tool,
+.note {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.note {
+  font-style: italic;
+}
+
+.error {
+  color: var(--error);
+}
+
+#ask {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 0 1rem;
+  background: Canvas;
+}
+
+#question {
+  flex: 1;
+  resize: vertical;
+  font: inherit;
+  padding: 0.5rem;
+}
+
+.buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+button,
+input {
+  font: inherit;
+  padding: 0.4rem 0.8rem;
+}
+
+#send {
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 0.3rem;
+}
+
+button:disabled {
+  opacity: 0.5;
+}

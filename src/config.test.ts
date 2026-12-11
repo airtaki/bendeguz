@@ -190,6 +190,80 @@ describe("loadConfig", () => {
     );
   });
 
+  it("leaves speech out without a TTS engine, even with an ElevenLabs key", () => {
+    const env = { ELEVENLABS_API_KEY: "ek", ELEVENLABS_VOICE_ID: "v1" };
+    expect(loadConfig({ env, envFile: noFile }).tts).toBeUndefined();
+  });
+
+  it("configures ElevenLabs as the TTS engine, with its fastest model", () => {
+    const env = {
+      TTS_ENGINE: "elevenlabs",
+      ELEVENLABS_API_KEY: "ek",
+      ELEVENLABS_VOICE_ID: "v1",
+      ELEVENLABS_MODEL: "",
+    };
+    expect(loadConfig({ env, envFile: noFile }).tts).toEqual({
+      engine: "elevenlabs",
+      apiKey: "ek",
+      voiceId: "v1",
+      model: "eleven_flash_v2_5",
+    });
+  });
+
+  it("reads the ElevenLabs model", () => {
+    const env = {
+      TTS_ENGINE: "elevenlabs",
+      ELEVENLABS_API_KEY: "ek",
+      ELEVENLABS_VOICE_ID: "v1",
+      ELEVENLABS_MODEL: "eleven_multilingual_v2",
+    };
+    expect(loadConfig({ env, envFile: noFile }).tts).toMatchObject({
+      model: "eleven_multilingual_v2",
+    });
+  });
+
+  it("configures Piper as the TTS engine, with its defaults", () => {
+    expect(
+      loadConfig({ env: { TTS_ENGINE: "piper" }, envFile: noFile }).tts,
+    ).toEqual({
+      engine: "piper",
+      baseUrl: "http://127.0.0.1:8788",
+      voice: "hu_HU-imre-medium",
+    });
+  });
+
+  it("reads Piper's address and voice", () => {
+    const env = {
+      TTS_ENGINE: "piper",
+      PIPER_URL: "http://max.local:9000",
+      PIPER_VOICE: "hu_HU-anna-medium",
+    };
+    expect(loadConfig({ env, envFile: noFile }).tts).toEqual({
+      engine: "piper",
+      baseUrl: "http://max.local:9000",
+      voice: "hu_HU-anna-medium",
+    });
+    expect(
+      errorOf({ env: { ...env, PIPER_URL: "nowhere" }, envFile: noFile }),
+    ).toMatch(/must be a valid URL[^]*→ at PIPER_URL/);
+  });
+
+  it("requires the ElevenLabs key and voice, and a known TTS engine", () => {
+    const message = errorOf({
+      env: { TTS_ENGINE: "elevenlabs" },
+      envFile: noFile,
+    });
+    expect(message).toMatch(
+      /required when TTS_ENGINE=elevenlabs[^]*→ at ELEVENLABS_API_KEY/,
+    );
+    expect(message).toMatch(
+      /required when TTS_ENGINE=elevenlabs[^]*→ at ELEVENLABS_VOICE_ID/,
+    );
+    expect(errorOf({ env: { TTS_ENGINE: "google" }, envFile: noFile })).toMatch(
+      /must be one of: elevenlabs, piper[^]*→ at TTS_ENGINE/,
+    );
+  });
+
   it("reports every problem at once", () => {
     const env = {
       LLM_PROVIDER: "gemini",

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { fetchJson } from "./http.lib";
+import { fetchBytes, fetchJson } from "./http.lib";
 
 const fetchMock = vi.fn<typeof fetch>();
 vi.stubGlobal("fetch", fetchMock);
@@ -63,5 +63,25 @@ describe("fetchJson", () => {
     const { signal } = new AbortController();
     await fetchJson(url, anything, { signal });
     expect(fetchMock.mock.calls[0][1]!.signal).toBe(signal);
+  });
+});
+
+describe("fetchBytes", () => {
+  it("returns the body of a successful answer as bytes", async () => {
+    fetchMock.mockResolvedValue(new Response(new Uint8Array([1, 2, 3])));
+    expect([...(await fetchBytes(url))]).toEqual([1, 2, 3]);
+    expect(fetchMock.mock.calls[0][1]!.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("throws with status and body on a non-2xx answer", async () => {
+    fetchMock.mockResolvedValue(
+      new Response("No text provided", {
+        status: 500,
+        statusText: "Internal Server Error",
+      }),
+    );
+    await expect(fetchBytes(url)).rejects.toThrow(
+      `HTTP 500 Internal Server Error from ${url}: No text provided`,
+    );
   });
 });

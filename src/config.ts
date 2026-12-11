@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 import { z } from "zod";
+import { defaultElevenLabsModel } from "./integrations/elevenlabs";
 import type { TavilyConfig } from "./integrations/tavily";
 import type { WizslaConfig } from "./integrations/wizsla/client";
 import { providers, type LlmConfig } from "./llm/client";
 import { personaName } from "./persona";
+import { ttsEngines, type TtsConfig } from "./voice/tts";
 
 /** The API server's settings; see `npm run server`. */
 export type ServerConfig = {
@@ -26,6 +28,8 @@ export type Config = {
   tavily?: TavilyConfig;
   /** Missing when API_TOKEN is not set: only the command line can run then. */
   server?: ServerConfig;
+  /** Missing when TTS_ENGINE is not set: answers are then text only. */
+  tts?: TtsConfig;
 };
 
 const defaultModels = {
@@ -33,6 +37,8 @@ const defaultModels = {
   ollama: "bendeguz-qwen",
 } as const;
 const defaultOllamaUrl = "http://localhost:11434/v1";
+/** Port 5000, Piper's own default, is taken by AirPlay on macOS. */
+const defaultPiperUrl = "http://127.0.0.1:8788";
 
 /** An empty value (e.g. `LLM_MODEL=`) counts as not set. */
 const optional = <T extends z.ZodType>(schema: T) =>
@@ -60,6 +66,16 @@ const envSchema = z
     WIZSLA_URL: optional(url.optional()),
     WIZSLA_API_KEY: optional(z.string().optional()),
     TAVILY_API_KEY: optional(z.string().optional()),
+    TTS_ENGINE: optional(
+      z
+        .enum(ttsEngines, { error: `must be one of: ${ttsEngines.join(", ")}` })
+        .optional(),
+    ),
+    ELEVENLABS_API_KEY: optional(z.string().optional()),
+    ELEVENLABS_VOICE_ID: optional(z.string().optional()),
+    ELEVENLABS_MODEL: optional(z.string().default(defaultElevenLabsModel)),
+    PIPER_URL: optional(url.default(defaultPiperUrl)),
+    PIPER_VOICE: optional(z.string().default("hu_HU-imre-medium")),
     API_TOKEN: optional(
       z
         .string()
@@ -117,6 +133,20 @@ const envSchema = z
           message: "is required when WIZSLA_API_KEY is set",
         });
       }
+      if (env.TTS_ENGINE === "elevenlabs") {
+        for (const key of [
+          "ELEVENLABS_API_KEY",
+          "ELEVENLABS_VOICE_ID",
+        ] as const) {
+          if (!env[key]) {
+            ctx.addIssue({
+              code: "custom",
+              path: [key],
+              message: "is required when TTS_ENGINE=elevenlabs",
+            });
+          }
+        }
+      }
     },
     // Run even if a field failed, to report every problem at once.
     { when: () => true },
@@ -168,12 +198,25 @@ export function loadConfig({
       }
     : undefined;
 
+  const tts: TtsConfig | undefined =
+    e.TTS_ENGINE === "elevenlabs"
+      ? {
+          engine: "elevenlabs",
+          apiKey: e.ELEVENLABS_API_KEY!,
+          voiceId: e.ELEVENLABS_VOICE_ID!,
+          model: e.ELEVENLABS_MODEL,
+        }
+      : e.TTS_ENGINE === "piper"
+        ? { engine: "piper", baseUrl: e.PIPER_URL, voice: e.PIPER_VOICE }
+        : undefined;
+
   return {
     persona: e.PERSONA,
     llm,
     ...(wizsla && { wizsla }),
     ...(tavily && { tavily }),
     ...(server && { server }),
+    ...(tts && { tts }),
   };
 }
 

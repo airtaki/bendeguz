@@ -1,0 +1,22 @@
+{
+  // Type checking of the web client: plain JavaScript with JSDoc types, run
+  // by the browser as it is, so nothing is built or emitted. Its tests are
+  // TypeScript, run by Vitest.
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "dom.iterable"],
+    "types": [],
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "isolatedModules": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true
+  },
+  "include": ["public", "test"]
+}

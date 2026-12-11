@@ -11,6 +11,7 @@ import { createFactStore } from "./memory/facts";
 import { memoryPrompt } from "./memory/prompt";
 import { loadPersona } from "./persona";
 import { createTools } from "./tools";
+import { createTts, type TtsEngine } from "./voice/tts";
 
 /** One conversation: its own history, archived turn by turn. */
 export type Session = {
@@ -21,6 +22,8 @@ export type Session = {
 export type App = {
   /** The persona that talks, as chosen with PERSONA. */
   persona: string;
+  /** Reads answers aloud; missing when TTS_ENGINE is not set. */
+  tts?: TtsEngine;
   /**
    * Starts a new conversation. Every session has its own history; the
    * persona's memory (facts and archive) is shared by all of them.
@@ -54,14 +57,17 @@ export function createApp(
     overrides.llm ??
     createLlm(config.llm, { safetyIdentifier: installationId(db) });
   const tools = createTools({ facts, archive, tavily, wizsla });
+  const tts = config.tts && createTts(config.tts);
 
   return {
     persona: config.persona,
+    ...(tts && { tts }),
     newSession: () => ({
       agent: createAgent({
         llm,
         tools,
-        // Read for every request, so a fact saved a moment ago is already known.
+        // Read when a conversation starts, and again only when its history
+        // is trimmed: see createAgent.
         systemPrompt: () => `${persona}\n\n${memoryPrompt(facts)}`,
       }),
       conversation: archive.startConversation(),

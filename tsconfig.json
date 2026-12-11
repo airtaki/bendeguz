@@ -1,5 +1,6 @@
 {
   // Type checking only: tsx runs the app and Vitest the tests, nothing is emitted.
+  // The web client has its own: web/tsconfig.json.
   "compilerOptions": {
     "target": "es2023",
     "module": "esnext",
