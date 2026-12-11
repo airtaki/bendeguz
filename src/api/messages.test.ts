@@ -3,9 +3,10 @@ import { createApp } from "../app";
 import type { Config } from "../config";
 import { trace } from "../libs/log.lib";
 import { SafetyBlockError, type Llm } from "../llm/client";
-import { answer, scriptedLlm, toolCalls } from "../llm/fake-llm";
+import { answer, gatedLlm, scriptedLlm, toolCalls } from "../llm/fake-llm";
 import { openDatabase } from "../memory/database";
-import { createApi, maxMessageChars } from "./routes";
+import { maxMessageChars } from "./protocol";
+import { createApi } from "./routes";
 import { createSessionStore } from "./sessions";
 
 vi.mock("../libs/log.lib", () => ({ trace: vi.fn() }));
@@ -65,31 +66,6 @@ const events = (body: string) =>
           .join("\n");
       return { event: field("event"), data: JSON.parse(field("data")) };
     });
-
-/**
- * A model that starts its answer, then waits until released, or fails when
- * the request is cancelled.
- */
-function gatedLlm() {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => (release = resolve));
-  const signals: AbortSignal[] = [];
-  const llm: Llm = {
-    provider: "ollama",
-    model: "fake",
-    async *stream({ signal }) {
-      signals.push(signal!);
-      yield { type: "text", text: "Egy pillanat" };
-      signal!.throwIfAborted();
-      await new Promise<void>((resolve, reject) => {
-        void gate.then(resolve);
-        signal!.addEventListener("abort", () => reject(signal!.reason));
-      });
-      yield { type: "message", message: answer("Egy pillanat") };
-    },
-  };
-  return { llm, release, signals };
-}
 
 describe("POST /v1/sessions/:id/messages", () => {
   it("streams the answer as events, and archives the turn", async () => {

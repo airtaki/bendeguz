@@ -6,6 +6,7 @@
 import * as readline from "node:readline/promises";
 import { createApp, type App } from "./app";
 import { loadConfig } from "./config";
+import { createAnswerPrinter } from "./libs/print.lib";
 
 let app: App;
 try {
@@ -31,20 +32,10 @@ while (true) {
   if (!input) break;
   try {
     process.stdout.write("\n");
-    let midLine = false; // text was written since the last line break
+    const print = createAnswerPrinter();
     for await (const event of agent.stream(input)) {
-      if (event.type === "text") {
-        process.stdout.write(event.text);
-        midLine = true;
-      } else if (event.type === "tool_call" && midLine) {
-        // What the model said before a tool call ("Megnézem…") keeps its
-        // own line, apart from the tool's trace and the answer after it.
-        process.stdout.write("\n");
-        midLine = false;
-      } else if (event.type === "done") {
-        process.stdout.write("\n");
-        conversation.save(input, event.answer);
-      }
+      print(event);
+      if (event.type === "done") conversation.save(input, event.answer);
     }
   } catch (e) {
     // An LLM error ends only this question, not the whole session.

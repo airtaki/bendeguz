@@ -56,3 +56,28 @@ export function scriptedLlm(...replies: (ChatCompletionMessage | Error)[]) {
   };
   return { llm, requests, signals, toolChoices };
 }
+
+/**
+ * A model that starts its answer with `text`, then waits until released, or
+ * fails when the request is cancelled; released, it answers `text`.
+ */
+export function gatedLlm(text = "Egy pillanat") {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const signals: AbortSignal[] = [];
+  const llm: Llm = {
+    provider: "ollama",
+    model: "fake",
+    async *stream({ signal }) {
+      signals.push(signal!);
+      yield { type: "text", text };
+      signal!.throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
+        void gate.then(resolve);
+        signal!.addEventListener("abort", () => reject(signal!.reason));
+      });
+      yield { type: "message", message: answer(text) };
+    },
+  };
+  return { llm, release, signals };
+}

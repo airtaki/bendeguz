@@ -11,8 +11,14 @@
   "scripts": {
     "cli": "tsx src/cli.ts",
     "server": "tsx src/server.ts",
+    "speak": "tsx src/speak.ts",
+    "voice": "tsx src/voice-client.ts",
+    "piper": "sh -c 'uv tool run --from piper-tts python -m piper_tts.http_server --host 127.0.0.1 --port 8788 --data-dir data/voices -m hu_HU-${1:-imre}-medium' piper",
+    "whisper": "tsx src/whisper.ts",
+    "transcribe": "tsx src/transcribe.ts",
+    "stt-bench": "tsx src/stt-bench.ts",
     "memory": "tsx src/show-memory.ts",
-    "typecheck": "tsc",
+    "typecheck": "tsc && tsc -p web",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
@@ -24,10 +30,12 @@
     "hono": "^4.13.24",
     "mathjs": "^15.3.0",
     "openai": "^7.71.0",
+    "ws": "^8.23.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
+    "@types/ws": "^8.18.2",
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

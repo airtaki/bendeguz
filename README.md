@@ -58,6 +58,12 @@ Every conversation is archived too, but not sent to the model: when I ask
 about something we talked about before that is not among the facts, it
 searches the archive.
 
+It can also speak, in the cloud through [ElevenLabs](https://elevenlabs.io)
+or locally through [Piper](https://github.com/OHF-Voice/piper1-gpl): the
+answer is read aloud sentence by sentence while it is still being written.
+The API streams it over a WebSocket together with the text, and a small web
+page served by the API plays it: ask in writing, listen to the answer.
+
 ## Architecture
 
 ```mermaid
@@ -67,10 +73,13 @@ flowchart LR
   server["server.ts<br/>(HTTP server)"] --> config
   server --> routes["api/routes.ts<br/>createApi: auth, routes"]
   routes --> sessions["api/sessions.ts<br/>createSessionStore"]
+  routes --> turn["turn.ts<br/>runTurn: one answer, spoken"]
+  web["web/public<br/>(web client)"] -. "HTTP + voice socket" .-> routes
   sessions --> app
   app --> llm["llm/client.ts<br/>createLlm"]
   app --> wizsla["integrations/wizsla<br/>createWizslaClient"]
   app --> tavily["integrations/tavily<br/>createTavilyClient"]
+  app --> tts["voice/tts.ts<br/>createTts"]
   app --> tools["tools/index.ts<br/>createTools"]
   app --> agent["llm/agent.ts<br/>createAgent"]
   app --> memory["memory/<br/>facts, conversation archive"]
@@ -82,6 +91,12 @@ flowchart LR
   llm --> providers[("OpenAI / Ollama<br/>OpenAI-compatible API")]
   wizsla --> api[("Wizsla REST API")]
   tavily --> search[("Tavily search API")]
+  speak["speak.ts<br/>(one spoken answer)"] --> app
+  speak --> turn
+  turn --> speech["voice/speech.ts<br/>createSpeech"]
+  speech --> tts
+  tts --> eleven[("ElevenLabs<br/>WebSocket TTS")]
+  tts --> piper[("Piper<br/>local HTTP server")]
   memory --> db[("SQLite<br/>data/&lt;persona&gt;.db")]
 ```
 
@@ -89,13 +104,23 @@ flowchart LR
 src/
   cli.ts                  the command line: runs the prompt loop (npm run cli)
   server.ts               the HTTP API server (npm run server)
+  speak.ts                one question, answered aloud (npm run speak)
+  transcribe.ts           a recording written down (npm run transcribe)
+  whisper.ts              starts whisper.cpp's server (npm run whisper)
+  stt-bench.ts            measures speech recognition (npm run stt-bench)
+  voice-client.ts         one question over the voice socket (npm run voice)
   app.ts                  wires everything together, starts conversations
+  turn.ts                 runTurn: one answer streamed, spoken and archived
   show-memory.ts          prints the long-term memory (npm run memory)
   config.ts               reads and validates the settings
   persona.ts              lists and loads the personas in personas/
   api/
     routes.ts             createApi: the HTTP routes, token check, CORS
     sessions.ts           createSessionStore: the clients' conversations
+    tickets.ts            createTicketStore: single-use voice socket tickets
+    voice.ts              voiceSocket: the voice socket's protocol
+    protocol.ts           what the routes share: message limits, errors
+    listen.ts             listen: serves the API and its WebSockets
   llm/
     client.ts             createLlm: one streaming call for both providers
     agent.ts              createAgent: the conversation and the tool-call loop,
@@ -113,13 +138,38 @@ src/
   integrations/
     open-meteo.ts         geocoding and current weather
     tavily.ts             web search
+    elevenlabs.ts         streaming text-to-speech over a WebSocket
+    piper.ts              local text-to-speech, a request per sentence
+    whisper.ts            local speech-to-text: whisper.cpp's server, started and called
+    elevenlabs-stt.ts     speech-to-text with ElevenLabs Scribe
     wizsla/
       client.ts           typed client for the lights API
       rooms.ts            free-form (Hungarian) room name resolution
+  voice/
+    sentences.ts          createSentenceChunker: streamed text → sentences
+    speech.ts             createSpeech: an answer's events → audio, in order
+    tts.ts                the TtsEngine interface, createTts
+    stt.ts                the SttEngine interface, createStt, the silence check
+    wav.ts                writes and reads WAV files
+  bench/
+    common-voice.ts       reads Common Voice, takes a fixed sample
+    wer.ts                word and character error rates
   libs/
+    ffmpeg.lib.ts         any audio file, or the microphone, as raw PCM
     http.lib.ts           fetch with a timeout that validates every response
     log.lib.ts            trace output on stderr
+    print.lib.ts          prints a streamed answer on stdout
+    queue.lib.ts          an async queue: callbacks in, for await out
     time.lib.ts           local date and time as ISO 8601
+web/
+  public/                 the web client, served at / (no build step)
+    index.html, style.css the page
+    app.js                the conversation over the voice socket
+    audio.js              plays the speech as it arrives
+    recorder.js           records a spoken question, at 16 kHz
+    capture-worklet.js    hands the microphone's samples to the page
+  test/                   its tests (Vitest, no browser)
+  tsconfig.json           type checks the JavaScript through its JSDoc
 personas/
   bendeguz.md             the default persona: the system prompt for every model
   proxima.md              another persona, chosen with PERSONA=proxima
@@ -128,6 +178,10 @@ ollama/
                           Qwen 3.5 9B for a laptop, Gemma 4 31B for 64 GB
 data/
   bendeguz.db             a persona's memory (created on first run, not in git)
+  voices/                 Piper's voices (downloaded, not in git)
+  models/whisper/         whisper.cpp's models (downloaded, not in git)
+  cv-corpus-…/hu/         Common Voice, to measure with (downloaded, not in git)
+  bench/                  measurements: every clip, and the audio converted once
 ```
 
 **The agent loop.** Each question is added to the conversation and sent to the
@@ -180,6 +234,64 @@ Gemma's and Qwen's model cards ask, and so that it does not fill the history.
 Thinking can also be turned off with `LLM_THINKING=off`, which Ollama takes as
 `reasoning_effort: "none"`: a large local model may think for a minute before
 its first word, which no streaming can hide.
+
+**Speech, a sentence at a time.** A speech engine needs whole sentences for
+the right intonation, but waiting for the whole answer would make the user
+wait for the model and the engine one after the other. So the streamed text
+is cut into sentences, and each goes to the engine as soon as the next one
+has begun. In Hungarian a period is not always a sentence end: ordinal
+numbers ("a 3. fázis", "december 10. reggel") and abbreviations ("pl.") have
+one too. One rule covers both: a period followed by a lowercase word ends
+no sentence. The text between two tool calls is one stretch of speech, so
+"Megnézem." is heard while the tool runs, and each stretch gets its own
+ElevenLabs connection, opened when its first sentence is ready: none waits
+idle through a tool call. Engines sit behind a small `TtsEngine` interface
+(sentences in, PCM audio out, both streamed), so the rest does not know
+which one speaks. The command line stays text only: speech is added on the
+voice path, never by changing how the text is written. Numbers and units are
+left to the engine: ElevenLabs' text normalization reads "4,8 °C" as "négy
+vessző nyolc Celsius-fok" (without it the models say "degC"), and Piper's
+espeak-ng reads Hungarian numbers and dates too.
+
+**Piper as a service of its own.** Piper runs as its own HTTP server, like
+Ollama, and Bendegúz only calls it: the voices stay loaded between
+sentences, the Python side needs no bridge in the TypeScript code, and the
+GPL-licensed program is used, not built in. A sentence is one request, and
+the next one is asked for after it: synthesis is several times faster than
+speech, so the audio should stay ahead of playback. One server serves every persona, since the
+voice is chosen per request. Piper's server answers in its default voice
+when it does not have the one asked for, with nothing but a log line, so
+the engine checks the voice once before the first sentence and refuses an
+unknown one. Piper is installed with [uv](https://docs.astral.sh/uv/) on
+Python 3.14: onnxruntime, which it runs on, has no build for 3.15 yet.
+
+**Speech recognition, a recording at a time.** Questions are spoken while a
+button is held, so the whole recording is there when the button is let go:
+it goes to the speech engine in one piece, with no streaming to build. Both
+engines hear the same format, 16 kHz mono PCM, so neither converts. The local
+one is whisper.cpp's own server, kept apart like Piper: the model stays
+loaded, and the language is sent with every request. Whisper does not answer
+silence with nothing: it makes up a sentence that sounded like an ending in
+its training data, such as "Köszönöm, hogy megnézted!". So a recording that
+is too short or too quiet never reaches the engine, the server drops the
+silent parts (voice activity detection) and leaves out tokens that are not
+speech, and nothing heard is an empty answer, not a question.
+
+**A speech model chosen by measurement.** Whisper comes in sizes from tiny
+to large, and each in quantised builds; which is good enough in Hungarian,
+and fast enough on a given machine, is measured, not guessed.
+`npm run stt-bench` runs each model on the same fixed sample of Common
+Voice's Hungarian test set (sentences read by over a thousand volunteers,
+none of them seen in training) and reports the word and character error
+rates with the time per clip. The sample is chosen by a hash of the file
+names, so it is the same on every machine; every model gets a server of its
+own, started like `npm run whisper`, and goes through the same code as
+Bendegúz. The comparison has known weaknesses: a model that writes "40"
+where "negyven" was read counts as wrong (the report says how often digits
+came up); a compound written apart ("nagy mértékben" for "nagymértékben")
+is two word errors, so in Hungarian the character error rate tells more;
+and Common Voice is read sentences, not spoken commands, so it ranks the
+models rather than predicting their accuracy at home.
 
 **The tool schema is the single source of truth.** Each tool declares its
 arguments once, as a [zod](https://zod.dev) schema. It validates the model's
@@ -299,6 +411,60 @@ idle minutes or on a restart, while its turns stay in the archive and the
 facts are shared. Errors are JSON and never show internal details; those go to
 the trace.
 
+**A voice socket opened with a ticket.** Spoken answers need a channel that
+carries text and audio both ways, so they go over a WebSocket: the agent's
+events as JSON, the speech as binary frames, and a cancel from the client
+while it plays. A browser cannot send an `Authorization` header when it opens
+a WebSocket, and a token in the URL would end up in logs and history, so the
+client first asks for a ticket with its token: it opens the socket once, for
+one session, within 30 seconds. A WebSocket is not bound by CORS either; the
+ticket also keeps another web page from opening one with the user's
+credentials. A message against the protocol closes the socket (1008), and
+messages over 64 KiB are refused. The SSE route, the voice socket and
+`npm run speak` answer through the same `runTurn`, so a turn is streamed,
+spoken, cancelled and archived the same way everywhere.
+
+**Spoken questions: push-to-talk on the same socket.** A question is
+recorded while a button is held, so no voice activity detection decides when
+it ends, and nothing is heard unless asked. The page records through an
+AudioWorklet and turns the microphone's 44.1 or 48 kHz into the 16 kHz the
+engines hear; the recording goes to the socket in chunks of 100 ms while it
+is spoken, so letting go sends only the last one. The server writes it down
+and answers it as a typed question: the client sees what was heard first,
+so a misheard question shows before its answer. Holding the button during an
+answer stops it: the client waits for the stop to be confirmed before it
+sends the recording, and the server waits for the cancelled turn to wind
+down, so the turns stay one at a time. A recording is capped at 30 seconds
+on both sides.
+
+**A web client without a build.** The web client is a page, two scripts and a
+stylesheet, served by the API from the same origin, so it needs no CORS and
+no build step: the browser runs the files in the repository. It is plain
+JavaScript with JSDoc types and `// @ts-check`, checked by `tsc -p web` in
+`npm run typecheck` and CI, so a type error still fails the build. It
+imports nothing from `src/`: it knows the server only by its HTTP API and
+voice socket, so it could move to a repository of its own. The token stays
+in `sessionStorage`, for the tab only. The page is served with a strict
+Content Security Policy (scripts, styles and connections from its own origin
+only, no inline script, no framing), and the model's answers are written as
+text, never as HTML, so an answer cannot run code in the page. The speech
+plays through the Web Audio API: each PCM chunk is scheduled right after the
+one before, so playback starts with the first sentence and the pieces join
+without gaps; the stop button also silences what is already scheduled.
+
+**The phone through Tailscale.** The server keeps listening on localhost
+only; a phone reaches it through Tailscale, with `tailscale serve` in front
+of it. That gives one HTTPS address with a valid certificate, the same at
+home and away, open to the devices of one tailnet and nobody else, without
+an open port on the router or a self-signed certificate on the phone. Plain
+HTTP on the home network (`API_HOST`) would carry the token unencrypted over
+Wi-Fi, and browsers allow the microphone on secure origins only, so it would
+not do for speech either. The token is still required behind Tailscale. The
+web client allows for a phone: it plays speech even with the silent switch
+on, resumes the audio a locked screen suspended, opens a fresh socket when
+the page comes back into view, and if a stop goes unanswered for three
+seconds, it gives up the connection rather than waiting for a dead one.
+
 **Answers on stdout, traces on stderr.** Tool calls are traced in grey on
 stderr, and after every answer how long it took until the first text and until
 the end, and how much the model thought before, so models can be compared by
@@ -342,6 +508,83 @@ Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 
 **Web search (optional).** Set `TAVILY_API_KEY` to a
 [Tavily](https://app.tavily.com) key; the free plan is plenty for personal use.
+
+**Speech (optional), in the cloud.** Set `TTS_ENGINE=elevenlabs`,
+`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID` (a voice from the ElevenLabs
+voice library). `ELEVENLABS_MODEL` chooses another model than the fastest,
+`eleven_flash_v2_5`, such as `eleven_multilingual_v2`; it must be one that
+streams over a WebSocket, which `eleven_v3` and `eleven_v4_turbo` do not.
+
+**Speech (optional), locally.** Install Piper with uv, which brings its own
+Python, download the Hungarian voices into `data/voices/` (63 MB each), and
+start Piper's server; it listens on `127.0.0.1:8788` (port 5000, its
+default, is AirPlay's on macOS):
+
+```bash
+brew install uv
+uv tool install --python 3.14 "piper-tts[http]"
+uv tool run --from piper-tts python -m piper_tts.download_voices hu_HU-imre-medium hu_HU-anna-medium hu_HU-berta-medium --data-dir data/voices
+npm run piper
+```
+
+Then set `TTS_ENGINE=piper`, and `PIPER_VOICE` if not imre, e.g.
+`hu_HU-anna-medium` for Proxima. Bendegúz asks for its voice with every
+sentence, so one server speaks with any downloaded voice.
+
+Piper's server also has a test page at <http://127.0.0.1:8788>: a sentence
+read aloud with its speed and variation set by sliders. It speaks the voice
+the server was started with, imre unless named last:
+
+```bash
+npm run piper anna
+```
+
+Either way, ask a question aloud. The answer is printed, saved as a WAV file
+and played on macOS; the trace shows how long it took until the first
+audio:
+
+```bash
+npm run speak -- "Milyen idő van Budapesten?"
+```
+
+**Speech recognition (optional), locally.** Install whisper.cpp and ffmpeg,
+download a model and the voice activity detector into `data/models/whisper/`,
+and start whisper.cpp's server; it listens on `127.0.0.1:8789`:
+
+```bash
+brew install whisper-cpp ffmpeg
+mkdir -p data/models/whisper
+curl -L -o data/models/whisper/ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+curl -L -o data/models/whisper/ggml-silero-v6.2.0.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v6.2.0.bin
+npm run whisper
+```
+
+Then set `STT_ENGINE=whisper`. Another downloaded model is named last, e.g.
+`npm run whisper small` for `ggml-small.bin`. In the cloud, set
+`STT_ENGINE=elevenlabs` instead: ElevenLabs Scribe, with the same key as
+speech, if it has the `speech_to_text` permission. To try it, write down a
+recording, or what the Mac's microphone hears until Enter:
+
+```bash
+npm run transcribe -- recording.m4a
+npm run transcribe -- --mic
+```
+
+To compare models, download
+[Common Voice's Hungarian corpus](https://mozilladatacollective.com/datasets/cmu5wq4u200dknq072xswzofb)
+(an account and its terms are needed; it may not be shared further), and
+unpack the archive into `data/`, as `data/cv-corpus-<version>-<date>/hu`;
+the newest release there is used, or another folder given with `--corpus`.
+Then measure the downloaded models on a
+fixed sample of 500 clips; a server of the bench's own is started for each.
+`elevenlabs` measures Scribe too, at about 330 credits a minute of audio:
+
+```bash
+npm run stt-bench -- small large-v3-turbo-q5_0
+npm run stt-bench -- --clips 100 elevenlabs
+```
+
+It prints a table, and saves what was heard in every clip to `data/bench/`.
 
 Then start a conversation (an empty line exits):
 
@@ -396,8 +639,72 @@ event: error         data: {"message":"…"}
 
 A session answers one message at a time (409 while it is busy), a message is
 1–4000 characters, and an unknown or expired session is a 404.
+
+**Voice socket.** Ask for a ticket, then open
+`ws://127.0.0.1:8787/v1/voice?ticket=<ticket>` within 30 seconds:
+
+```bash
+curl -X POST -H "Authorization: Bearer $API_TOKEN" \
+  http://127.0.0.1:8787/v1/sessions/<sessionId>/voice   # → {"ticket":"…","listen":true}
+```
+
+The client sends JSON text: `{"type":"message","text":"…"}` asks a question,
+`{"type":"cancel"}` stops the answer. The server sends the agent's events as
+JSON with a `type` (`text`, `tool_call`, `tool_result`, `done`), and the
+speech as binary frames of 16-bit mono PCM. With `TTS_ENGINE` set, a turn
+starts with `{"type":"audio_start","sampleRate":22050}` and ends with
+`{"type":"audio_end"}`, after `done`; without it, it ends with `done`. A
+failed turn ends with `{"type":"error","message":"…"}`, a cancelled one with
+`{"type":"cancelled"}`.
+
+With `STT_ENGINE` set (`listen` is true), a question may be spoken:
+`{"type":"speech_start","sampleRate":16000}`, the recording as binary frames
+of 16-bit mono PCM at 16 kHz, then `{"type":"speech_end"}`. The server
+answers `{"type":"transcript","text":"…"}` with what it heard, then the turn
+as for a typed question; an empty transcript (silence, or nothing
+understood) ends it. Not JSON, an unknown message, audio outside a
+recording, a recording over 30 seconds, or a second question while one is
+answered closes the socket with code 1008. Every message counts
+as using the session; a socket silent past its 30 idle minutes finds it ended
+(code 4404).
+
+`npm run voice` tries all this against the running server, with the token
+from `.env`: it prints the answer as it comes, saves the speech as a WAV file
+and plays it on macOS; Ctrl+C cancels the answer.
+
+```bash
+npm run voice -- "Milyen idő van Budapesten?"
+```
+
 [Testing the API by hand](docs/api-manual-testing.md) walks through every
 endpoint and the error cases with curl.
+
+**Web client.** With the server running, open <http://127.0.0.1:8787>, sign
+in with the API token, and ask: the answer is written and, with
+`TTS_ENGINE` set, read aloud as it comes. "Állj" stops it. With
+`STT_ENGINE` set, hold "Beszélj" (or the space key) while asking aloud; the
+browser asks for the microphone the first time.
+[Testing the voice by hand](docs/voice-manual-testing.md) walks through the
+web client, `npm run voice` and the voice socket's error cases.
+
+**From a phone.** Install [Tailscale](https://tailscale.com/download) on the
+machine running the server and on the phone, signed in to the same tailnet.
+In the admin console's DNS page, turn on MagicDNS and HTTPS certificates
+(this publishes the machine names in public certificate logs). Then, on the
+server's machine, with `API_HOST` left empty:
+
+```bash
+tailscale serve --bg 8787
+```
+
+It keeps serving after a restart. `tailscale serve status` shows the address,
+`https://<machine>.<tailnet>.ts.net`: open it on the phone and sign in with
+the token. On macOS the command is part of the Tailscale app
+(`/Applications/Tailscale.app/Contents/MacOS/Tailscale`). To stop serving:
+
+```bash
+tailscale serve --https=443 off
+```
 
 **Another persona.** Add `personas/<name>.md` (lowercase letters, digits and
 hyphens), and choose it with `PERSONA=<name>`, in `.env` or for one run:
@@ -429,8 +736,15 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
   it, other than by deleting the persona's `data/<name>.db`.
 - Prompt injection is mitigated, not prevented: a web page can still try to
   instruct the model, which may then call another tool.
+- A spoken question needs the button held: nothing listens on its own, and
+  speaking does not interrupt an answer, holding the button does. The voice
+  is set in `.env`, not by the persona. A period after a
+  capitalised abbreviation ("Dr. Kovács") still ends a sentence: it is read
+  with a pause. Piper reads units letter by letter: "°C" as "fok cé", "km/h"
+  as "kilométer per há".
 - It is for a single user: the API has one token and no rate limit. The
-  token and the localhost-only default are what protect it.
+  token and the localhost-only default are what protect it. The web client
+  keeps the token for one tab, so a phone asks for it in every new tab.
 
 ## License
 

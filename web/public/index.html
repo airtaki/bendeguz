@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bendegúz</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Bendegúz</h1>
+      <p id="status" role="status"></p>
+      <button id="logout" type="button" hidden>Kilépés</button>
+    </header>
+
+    <main>
+      <form id="login" hidden>
+        <label for="token">API token</label>
+        <input id="token" type="password" autocomplete="off" required />
+        <button>Belépés</button>
+        <p id="login-error" class="error" role="alert"></p>
+      </form>
+
+      <section id="chat" hidden>
+        <ol id="transcript" aria-live="polite"></ol>
+        <form id="ask">
+          <textarea
+            id="question"
+            rows="2"
+            maxlength="4000"
+            placeholder="Kérdezz valamit…"
+            aria-label="Kérdés"
+            required
+          ></textarea>
+          <div class="buttons">
+            <button id="send">Küldés</button>
+            <button
+              id="mic"
+              type="button"
+              title="Tartsd nyomva, amíg beszélsz (vagy a szóközt)"
+              hidden
+            >
+              Beszélj
+            </button>
+            <button id="stop" type="button" disabled>Állj</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>

@@ -2,7 +2,9 @@
 
 // The HTTP API for other front ends (a phone, a web page): see README, "API".
 
-import { serve } from "@hono/node-server";
+import { upgradeWebSocket } from "@hono/node-server";
+import { fileURLToPath } from "node:url";
+import { listen } from "./api/listen";
 import { createApi } from "./api/routes";
 import { createSessionStore } from "./api/sessions";
 import { createApp, type App } from "./app";
@@ -30,10 +32,17 @@ const api = createApi({
   sessions,
   token: settings.token,
   corsOrigins: settings.corsOrigins,
+  voice: {
+    upgradeWebSocket,
+    ...(app.tts && { tts: app.tts }),
+    ...(app.stt && { stt: app.stt }),
+  },
+  webRoot: fileURLToPath(new URL("../web/public", import.meta.url)),
 });
 
-const server = serve(
-  { fetch: api.fetch, hostname: settings.host, port: settings.port },
+const { server, close } = listen(
+  api,
+  { hostname: settings.host, port: settings.port },
   ({ address, port }) => trace(`Listening on http://${address}:${port}`),
 );
 server.on("error", (e) => {
@@ -54,7 +63,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     trace("Shutting down.");
     clearInterval(sweeper);
-    server.close(() => {
+    void close().finally(() => {
       app.close();
       process.exit(0);
     });

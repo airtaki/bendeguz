@@ -84,6 +84,30 @@ describe("createApp", () => {
     app.close();
   });
 
+  it("builds the configured TTS engine, and none without one", () => {
+    const db = openDatabase(":memory:");
+    const llm = scriptedLlm().llm;
+    expect(createApp(config, { db, llm }).tts).toBeUndefined();
+
+    const tts = {
+      engine: "elevenlabs",
+      apiKey: "ek",
+      voiceId: "v1",
+      model: "eleven_flash_v2_5",
+    } as const;
+    const app = createApp({ ...config, tts }, { db, llm });
+    expect(app.tts?.name).toBe("elevenlabs");
+    const piper = {
+      engine: "piper",
+      baseUrl: "http://127.0.0.1:8788",
+      voice: "hu_HU-imre-medium",
+    } as const;
+    expect(createApp({ ...config, tts: piper }, { db, llm }).tts?.name).toBe(
+      "piper",
+    );
+    app.close();
+  });
+
   it("refuses a persona that does not exist", () => {
     expect(() =>
       createApp(

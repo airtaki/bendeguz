@@ -190,6 +190,123 @@ describe("loadConfig", () => {
     );
   });
 
+  it("leaves speech out without a TTS engine, even with an ElevenLabs key", () => {
+    const env = { ELEVENLABS_API_KEY: "ek", ELEVENLABS_VOICE_ID: "v1" };
+    expect(loadConfig({ env, envFile: noFile }).tts).toBeUndefined();
+  });
+
+  it("configures ElevenLabs as the TTS engine, with its fastest model", () => {
+    const env = {
+      TTS_ENGINE: "elevenlabs",
+      ELEVENLABS_API_KEY: "ek",
+      ELEVENLABS_VOICE_ID: "v1",
+      ELEVENLABS_MODEL: "",
+    };
+    expect(loadConfig({ env, envFile: noFile }).tts).toEqual({
+      engine: "elevenlabs",
+      apiKey: "ek",
+      voiceId: "v1",
+      model: "eleven_flash_v2_5",
+    });
+  });
+
+  it("reads the ElevenLabs model", () => {
+    const env = {
+      TTS_ENGINE: "elevenlabs",
+      ELEVENLABS_API_KEY: "ek",
+      ELEVENLABS_VOICE_ID: "v1",
+      ELEVENLABS_MODEL: "eleven_multilingual_v2",
+    };
+    expect(loadConfig({ env, envFile: noFile }).tts).toMatchObject({
+      model: "eleven_multilingual_v2",
+    });
+  });
+
+  it("configures Piper as the TTS engine, with its defaults", () => {
+    expect(
+      loadConfig({ env: { TTS_ENGINE: "piper" }, envFile: noFile }).tts,
+    ).toEqual({
+      engine: "piper",
+      baseUrl: "http://127.0.0.1:8788",
+      voice: "hu_HU-imre-medium",
+    });
+  });
+
+  it("reads Piper's address and voice", () => {
+    const env = {
+      TTS_ENGINE: "piper",
+      PIPER_URL: "http://max.local:9000",
+      PIPER_VOICE: "hu_HU-anna-medium",
+    };
+    expect(loadConfig({ env, envFile: noFile }).tts).toEqual({
+      engine: "piper",
+      baseUrl: "http://max.local:9000",
+      voice: "hu_HU-anna-medium",
+    });
+    expect(
+      errorOf({ env: { ...env, PIPER_URL: "nowhere" }, envFile: noFile }),
+    ).toMatch(/must be a valid URL[^]*→ at PIPER_URL/);
+  });
+
+  it("requires the ElevenLabs key and voice, and a known TTS engine", () => {
+    const message = errorOf({
+      env: { TTS_ENGINE: "elevenlabs" },
+      envFile: noFile,
+    });
+    expect(message).toMatch(
+      /required when TTS_ENGINE=elevenlabs[^]*→ at ELEVENLABS_API_KEY/,
+    );
+    expect(message).toMatch(
+      /required when TTS_ENGINE=elevenlabs[^]*→ at ELEVENLABS_VOICE_ID/,
+    );
+    expect(errorOf({ env: { TTS_ENGINE: "google" }, envFile: noFile })).toMatch(
+      /must be one of: elevenlabs, piper[^]*→ at TTS_ENGINE/,
+    );
+  });
+
+  it("leaves speech recognition out without an STT engine", () => {
+    const env = { ELEVENLABS_API_KEY: "ek" };
+    expect(loadConfig({ env, envFile: noFile }).stt).toBeUndefined();
+  });
+
+  it("configures whisper.cpp as the STT engine, with its address", () => {
+    expect(
+      loadConfig({ env: { STT_ENGINE: "whisper" }, envFile: noFile }).stt,
+    ).toEqual({ engine: "whisper", baseUrl: "http://127.0.0.1:8789" });
+    const env = { STT_ENGINE: "whisper", WHISPER_URL: "http://max.local:9001" };
+    expect(loadConfig({ env, envFile: noFile }).stt).toEqual({
+      engine: "whisper",
+      baseUrl: "http://max.local:9001",
+    });
+    expect(
+      errorOf({ env: { ...env, WHISPER_URL: "nowhere" }, envFile: noFile }),
+    ).toMatch(/must be a valid URL[^]*→ at WHISPER_URL/);
+  });
+
+  it("configures ElevenLabs Scribe as the STT engine, with its model", () => {
+    const env = { STT_ENGINE: "elevenlabs", ELEVENLABS_API_KEY: "ek" };
+    expect(loadConfig({ env, envFile: noFile }).stt).toEqual({
+      engine: "elevenlabs",
+      apiKey: "ek",
+      model: "scribe_v2",
+    });
+    expect(
+      loadConfig({
+        env: { ...env, ELEVENLABS_STT_MODEL: "scribe_v1" },
+        envFile: noFile,
+      }).stt,
+    ).toMatchObject({ model: "scribe_v1" });
+  });
+
+  it("requires the ElevenLabs key for Scribe, and a known STT engine", () => {
+    expect(
+      errorOf({ env: { STT_ENGINE: "elevenlabs" }, envFile: noFile }),
+    ).toMatch(/required when STT_ENGINE=elevenlabs[^]*→ at ELEVENLABS_API_KEY/);
+    expect(errorOf({ env: { STT_ENGINE: "google" }, envFile: noFile })).toMatch(
+      /must be one of: whisper, elevenlabs[^]*→ at STT_ENGINE/,
+    );
+  });
+
   it("reports every problem at once", () => {
     const env = {
       LLM_PROVIDER: "gemini",
