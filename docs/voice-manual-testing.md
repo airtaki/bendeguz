@@ -17,6 +17,13 @@ In one terminal, Piper (skip it with ElevenLabs):
 npm run piper
 ```
 
+For spoken questions, whisper.cpp in another terminal (skip it with
+ElevenLabs Scribe), and `STT_ENGINE` set in `.env`:
+
+```bash
+npm run whisper
+```
+
 In a second terminal, the server. Its trace (requests, tool calls, the time
 to the first audio) shows up here:
 
@@ -60,6 +67,24 @@ In the browser's developer tools, the console shows no Content Security
 Policy errors, and the page's response headers include
 `Content-Security-Policy`.
 
+### Speaking
+
+With `STT_ENGINE` set, a "Beszélj" button is shown next to "Küldés"; without
+it, there is none.
+
+| Check               | How                                                             | Expected                                                                                  |
+| ------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| The microphone      | Hold "Beszélj" the first time                                   | The browser asks for the microphone                                                       |
+| Refused             | Refuse it                                                       | "A mikrofon nem használható: engedélyezd a böngészőben."                                  |
+| A spoken question   | Hold "Beszélj", ask "Hány óra van most?", let go                | "Hallgatlak…" and a red button while held; "…" turns into what was heard, then the answer |
+| The space key       | Click outside the question box, hold space while asking         | The same; in the question box, space types a space                                        |
+| A tap               | Tap "Beszélj"                                                   | "Nem hallottam kérdést. Tartsd nyomva a gombot, amíg beszélsz."; the model is not asked   |
+| Silence             | Hold it for two seconds without a word                          | The same                                                                                  |
+| Interrupting        | Ask for a long story, hold "Beszélj" while it speaks, ask again | Silence at once, "Megszakítva.", then the new question and its answer                     |
+| Thirty seconds      | Hold it and keep talking for more than 30 seconds               | The recording stops by itself at 30 seconds and is answered                               |
+| The trace           | Look at the server's terminal                                   | "Voice: heard a question in … ms" (or "heard nothing"); never what was said               |
+| Without whisper.cpp | Stop `npm run whisper`, ask aloud                               | An error line; a typed question still works                                               |
+
 ## From a phone
 
 Set up Tailscale as in the README ("From a phone"), open the server's
@@ -73,6 +98,10 @@ Set up Tailscale as in the README ("From a phone"), open the server's
 | Another network    | Turn off Wi-Fi in Settings, come back to the page, ask    | It answers                                                                          |
 | No network at all  | Ask for a long story, turn on airplane mode, press "Állj" | "Megszakítva." within a few seconds; with the network back, the next question works |
 | Not in the tailnet | Turn off Tailscale on the phone, open the address         | No connection                                                                       |
+| Speaking           | Hold "Beszélj", ask, let go                               | The answer, spoken on the loudspeaker, not on the quiet earpiece                    |
+| Holding on a phone | Hold "Beszélj" for a few seconds                          | No text selection or menu comes up, the page does not scroll                        |
+| The first press    | Reload the page, then hold "Beszélj" at once              | It records; if not, "Tartsd nyomva…" and the second press does                      |
+| Silent switch      | With the silent switch on, ask aloud                      | The answer is still spoken                                                          |
 
 ## The socket without a client
 

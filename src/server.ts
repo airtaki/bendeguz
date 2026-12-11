@@ -32,7 +32,11 @@ const api = createApi({
   sessions,
   token: settings.token,
   corsOrigins: settings.corsOrigins,
-  voice: { upgradeWebSocket, ...(app.tts && { tts: app.tts }) },
+  voice: {
+    upgradeWebSocket,
+    ...(app.tts && { tts: app.tts }),
+    ...(app.stt && { stt: app.stt }),
+  },
   webRoot: fileURLToPath(new URL("../web/public", import.meta.url)),
 });
 

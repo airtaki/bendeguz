@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { Session } from "../app";
 import { trace } from "../libs/log.lib";
 import { runTurn } from "../turn";
+import type { SttEngine } from "../voice/stt";
 import type { TtsEngine } from "../voice/tts";
 import { clientMessage, maxMessageChars, messageText } from "./protocol";
 import type { SessionStore } from "./sessions";
@@ -44,10 +45,15 @@ export function createApi({
   /** Web pages on other origins that may call the API; none by default. */
   corsOrigins?: string[];
   /**
-   * The voice socket: the server's WebSocket upgrade, and the engine that
-   * reads the answers aloud (text only without one). No socket without it.
+   * The voice socket: the server's WebSocket upgrade, the engine that reads
+   * the answers aloud (text only without one), and the one that writes down
+   * spoken questions (typed ones only without it). No socket without it.
    */
-  voice?: { upgradeWebSocket: UpgradeWebSocket; tts?: TtsEngine };
+  voice?: {
+    upgradeWebSocket: UpgradeWebSocket;
+    tts?: TtsEngine;
+    stt?: SttEngine;
+  };
   /** The web client's folder, served at /; no web client without it. */
   webRoot?: string;
 }): Hono {
@@ -147,11 +153,14 @@ export function createApi({
   });
 
   if (voice) {
-    /** A ticket to open the session's voice socket, within 30 seconds. */
+    /**
+     * A ticket to open the session's voice socket, within 30 seconds, and
+     * whether the socket takes spoken questions too.
+     */
     api.post("/v1/sessions/:id/voice", (c) => {
       const id = c.req.param("id");
       if (!sessions.get(id)) return c.json({ error: "Session not found" }, 404);
-      return c.json({ ticket: tickets.issue(id) }, 201);
+      return c.json({ ticket: tickets.issue(id), listen: !!voice.stt }, 201);
     });
 
     /**
@@ -171,6 +180,7 @@ export function createApi({
         voiceSocket({
           findSession: () => sessions.get(id),
           tts: voice.tts,
+          stt: voice.stt,
           busy,
         }),
       );

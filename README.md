@@ -166,6 +166,8 @@ web/
     index.html, style.css the page
     app.js                the conversation over the voice socket
     audio.js              plays the speech as it arrives
+    recorder.js           records a spoken question, at 16 kHz
+    capture-worklet.js    hands the microphone's samples to the page
   test/                   its tests (Vitest, no browser)
   tsconfig.json           type checks the JavaScript through its JSDoc
 personas/
@@ -422,6 +424,19 @@ messages over 64 KiB are refused. The SSE route, the voice socket and
 `npm run speak` answer through the same `runTurn`, so a turn is streamed,
 spoken, cancelled and archived the same way everywhere.
 
+**Spoken questions: push-to-talk on the same socket.** A question is
+recorded while a button is held, so no voice activity detection decides when
+it ends, and nothing is heard unless asked. The page records through an
+AudioWorklet and turns the microphone's 44.1 or 48 kHz into the 16 kHz the
+engines hear; the recording goes to the socket in chunks of 100 ms while it
+is spoken, so letting go sends only the last one. The server writes it down
+and answers it as a typed question: the client sees what was heard first,
+so a misheard question shows before its answer. Holding the button during an
+answer stops it: the client waits for the stop to be confirmed before it
+sends the recording, and the server waits for the cancelled turn to wind
+down, so the turns stay one at a time. A recording is capped at 30 seconds
+on both sides.
+
 **A web client without a build.** The web client is a page, two scripts and a
 stylesheet, served by the API from the same origin, so it needs no CORS and
 no build step: the browser runs the files in the repository. It is plain
@@ -630,7 +645,7 @@ A session answers one message at a time (409 while it is busy), a message is
 
 ```bash
 curl -X POST -H "Authorization: Bearer $API_TOKEN" \
-  http://127.0.0.1:8787/v1/sessions/<sessionId>/voice   # → {"ticket":"…"}
+  http://127.0.0.1:8787/v1/sessions/<sessionId>/voice   # → {"ticket":"…","listen":true}
 ```
 
 The client sends JSON text: `{"type":"message","text":"…"}` asks a question,
@@ -640,8 +655,16 @@ speech as binary frames of 16-bit mono PCM. With `TTS_ENGINE` set, a turn
 starts with `{"type":"audio_start","sampleRate":22050}` and ends with
 `{"type":"audio_end"}`, after `done`; without it, it ends with `done`. A
 failed turn ends with `{"type":"error","message":"…"}`, a cancelled one with
-`{"type":"cancelled"}`. Not JSON, an unknown message, or a second question
-while one is answered closes the socket with code 1008. Every message counts
+`{"type":"cancelled"}`.
+
+With `STT_ENGINE` set (`listen` is true), a question may be spoken:
+`{"type":"speech_start","sampleRate":16000}`, the recording as binary frames
+of 16-bit mono PCM at 16 kHz, then `{"type":"speech_end"}`. The server
+answers `{"type":"transcript","text":"…"}` with what it heard, then the turn
+as for a typed question; an empty transcript (silence, or nothing
+understood) ends it. Not JSON, an unknown message, audio outside a
+recording, a recording over 30 seconds, or a second question while one is
+answered closes the socket with code 1008. Every message counts
 as using the session; a socket silent past its 30 idle minutes finds it ended
 (code 4404).
 
@@ -658,7 +681,9 @@ endpoint and the error cases with curl.
 
 **Web client.** With the server running, open <http://127.0.0.1:8787>, sign
 in with the API token, and ask: the answer is written and, with
-`TTS_ENGINE` set, read aloud as it comes. "Állj" stops it.
+`TTS_ENGINE` set, read aloud as it comes. "Állj" stops it. With
+`STT_ENGINE` set, hold "Beszélj" (or the space key) while asking aloud; the
+browser asks for the microphone the first time.
 [Testing the voice by hand](docs/voice-manual-testing.md) walks through the
 web client, `npm run voice` and the voice socket's error cases.
 
@@ -711,8 +736,9 @@ key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
   it, other than by deleting the persona's `data/<name>.db`.
 - Prompt injection is mitigated, not prevented: a web page can still try to
   instruct the model, which may then call another tool.
-- Questions are typed: the web client has no microphone yet, and cannot be
-  interrupted by speaking. The voice is set in `.env`, not by the persona. A period after a
+- A spoken question needs the button held: nothing listens on its own, and
+  speaking does not interrupt an answer, holding the button does. The voice
+  is set in `.env`, not by the persona. A period after a
   capitalised abbreviation ("Dr. Kovács") still ends a sentence: it is read
   with a pause. Piper reads units letter by letter: "°C" as "fok cé", "km/h"
   as "kilométer per há".

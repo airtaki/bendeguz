@@ -1,3 +1,4 @@
+import type { SttEngine } from "../voice/stt";
 import type { UpgradeWebSocket } from "hono/ws";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,7 +21,7 @@ const setup = (
   options: {
     corsOrigins?: string[];
     sessions?: SessionStore;
-    voice?: boolean;
+    voice?: boolean | { stt: SttEngine };
     webRoot?: string;
   } = {},
 ) => {
@@ -32,7 +33,9 @@ const setup = (
     token,
     ...rest,
     sessions,
-    ...(voice && { voice: { upgradeWebSocket } }),
+    ...(voice && {
+      voice: { upgradeWebSocket, ...(voice !== true && voice) },
+    }),
   });
   return { api, sessions };
 };
@@ -207,7 +210,17 @@ describe("createApi", () => {
       const { status, body } = await ticket(api, await newSession(api));
 
       expect(status).toBe(201);
-      expect(body).toEqual({ ticket: expect.stringMatching(/^[\w-]{43}$/) });
+      expect(body).toEqual({
+        ticket: expect.stringMatching(/^[\w-]{43}$/),
+        listen: false,
+      });
+    });
+
+    it("says whether the socket takes spoken questions", async () => {
+      const stt = { name: "fake", transcribe: async () => "" };
+      const { api } = setup({ voice: { stt } });
+      const { body } = await ticket(api, await newSession(api));
+      expect(body).toMatchObject({ listen: true });
     });
 
     it("gives a ticket only with the token", async () => {
