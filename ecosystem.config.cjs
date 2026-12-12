@@ -22,11 +22,14 @@ let dotenv = {};
 try {
   dotenv = parseEnv(readFileSync(`${__dirname}/.env`, "utf8"));
 } catch {}
-const setting = (name, fallback) => process.env[name] || dotenv[name] || fallback;
+const setting = (name, fallback) =>
+  process.env[name] || dotenv[name] || fallback;
 
 const provider = setting("LLM_PROVIDER", "ollama");
 const model = setting("LLM_MODEL", "bendeguz-qwen");
-const ollamaUrl = new URL(setting("LOCAL_LLM_URL", "http://localhost:11434/v1"));
+const ollamaUrl = new URL(
+  setting("LOCAL_LLM_URL", "http://localhost:11434/v1"),
+);
 const ttsEngine = setting("TTS_ENGINE", "");
 const piperUrl = new URL(setting("PIPER_URL", "http://127.0.0.1:8788"));
 const piperVoice = setting("PIPER_VOICE", "hu_HU-imre-medium");
@@ -34,7 +37,8 @@ const sttEngine = setting("STT_ENGINE", "");
 const whisperUrl = new URL(setting("WHISPER_URL", "http://127.0.0.1:8789"));
 
 /** Only a service on this machine is started here; another host runs its own. */
-const isLocal = (url) => ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+const isLocal = (url) =>
+  ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 const portOf = (url) => url.port || (url.protocol === "https:" ? "443" : "80");
 
 const wants = {
@@ -46,7 +50,9 @@ const wants = {
 // Programs by full path: a bare "ollama" would be the repo's ollama/ folder.
 const bin = (name) => {
   try {
-    return execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim();
+    return execFileSync("/bin/sh", ["-c", `command -v ${name}`], {
+      encoding: "utf8",
+    }).trim();
   } catch {
     throw new Error(`${name} is not on the PATH`);
   }
@@ -94,7 +100,9 @@ if (wants.ollama) {
 if (wants.whisper) {
   // whisper.ts always listens on 8789 (defaultWhisperPort).
   if (portOf(whisperUrl) !== "8789") {
-    console.warn(`WHISPER_URL is on port ${portOf(whisperUrl)}, but whisper.ts listens on 8789`);
+    console.warn(
+      `WHISPER_URL is on port ${portOf(whisperUrl)}, but whisper.ts listens on 8789`,
+    );
   }
   apps.push({
     ...common,
@@ -114,11 +122,23 @@ if (wants.piper) {
     script: bin("uv"),
     args: [
       // Python 3.14: onnxruntime has no wheels for 3.15 yet.
-      "tool", "run", "--python", "3.14", "--from", "piper-tts[http]",
-      "python", "-m", "piper_tts.http_server",
-      "--host", "127.0.0.1", "--port", portOf(piperUrl),
-      "--data-dir", "data/voices",
-      "-m", piperVoice,
+      "tool",
+      "run",
+      "--python",
+      "3.14",
+      "--from",
+      "piper-tts[http]",
+      "python",
+      "-m",
+      "piper_tts.http_server",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      portOf(piperUrl),
+      "--data-dir",
+      "data/voices",
+      "-m",
+      piperVoice,
     ],
     interpreter: "none",
   });
