@@ -23,7 +23,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "npm run typecheck && npm run format:check && npm test"
+    "check": "npm run typecheck && npm run format:check && npm test",
+    "release:prepare": "sh scripts/release-prepare.sh"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

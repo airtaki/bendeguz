@@ -724,6 +724,21 @@ npm run format       # format everything with Prettier
 The tests use [Vitest](https://vitest.dev) and need no network, model or API
 key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
 
+**Releases.** Work goes to `develop`; every pull request merged from it into
+`main` is a release. Before opening one, bump the version on `develop`
+(`patch` if not named):
+
+```bash
+npm run release:prepare minor
+```
+
+It commits `package.json` and `package-lock.json` as `v<version>`. The pull
+request's title is the release's subtitle, its description the release notes.
+A check on the pull request refuses another branch than `develop`, an empty
+description, and a version not newer than the last tag. When it is merged,
+the release workflow tags the merge commit (`Bendegúz <version> – <title>`)
+and publishes the GitHub release with the description as its notes.
+
 ## Limitations and next steps
 
 - Proxima was tuned on the local Qwen model, Bendegúz only tried on it. The

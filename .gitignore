@@ -4,3 +4,5 @@ dist/
 .DS_Store
 .vscode/
 data/
+# Release notes are drafted here, then go into the pull request: never committed.
+RELEASE_NOTES.md

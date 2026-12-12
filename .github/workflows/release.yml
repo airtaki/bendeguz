@@ -1,0 +1,79 @@
+name: Release
+
+# Every pull request merged from develop into main is a release. Its version
+# is package.json's, bumped on develop with `npm run release:prepare`; its
+# title is the release's subtitle, its description the release notes.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, closed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  PRODUCT: Bendegúz
+
+jobs:
+  # Before the merge: is this pull request a release that can be made?
+  check:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # every tag, to compare with
+      - name: Check the release
+        # Title and description go through the environment, never into the
+        # script itself: whoever writes them could run code otherwise.
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          fail() { echo "::error::$1"; exit 1; }
+          [ "$HEAD_REF" = develop ] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ] ||
+            fail "Only develop is merged into main."
+          [ -n "$(printf '%s' "$BODY" | tr -d '[:space:]')" ] ||
+            fail "The description is the release notes: write them."
+          version=$(node -p 'require("./package.json").version')
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            fail "v$version is released already: run npm run release:prepare on develop."
+          fi
+          latest=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n 1)
+          highest=$(printf '%s\n%s\n' "${latest#v}" "$version" | sort -V | tail -n 1)
+          [ "$highest" = "$version" ] ||
+            fail "v$version is older than $latest: run npm run release:prepare on develop."
+          echo "Merging releases $PRODUCT $version (the last one: ${latest:-none})."
+
+  # After the merge: the tag on the merge commit, then the release.
+  release:
+    if: >-
+      github.event.action == 'closed' && github.event.pull_request.merged &&
+      github.head_ref == 'develop' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$version" -m "$PRODUCT $version – $TITLE"
+          git push origin "v$version"
+          # A description edited in the browser has CRLF line ends.
+          { printf '# %s %s\n\n' "$PRODUCT" "$version"; printf '%s\n' "$BODY" | tr -d '\r'; } > "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" --verify-tag --title "$PRODUCT $version" --notes-file "$RUNNER_TEMP/notes.md"
