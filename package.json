@@ -13,7 +13,7 @@
     "server": "tsx src/server.ts",
     "speak": "tsx src/speak.ts",
     "voice": "tsx src/voice-client.ts",
-    "piper": "sh -c 'uv tool run --from piper-tts python -m piper_tts.http_server --host 127.0.0.1 --port 8788 --data-dir data/voices -m hu_HU-${1:-imre}-medium' piper",
+    "piper": "sh -c 'uv tool run --python 3.14 --from piper-tts python -m piper_tts.http_server --host 127.0.0.1 --port 8788 --data-dir data/voices -m hu_HU-${1:-imre}-medium' piper",
     "whisper": "tsx src/whisper.ts",
     "transcribe": "tsx src/transcribe.ts",
     "stt-bench": "tsx src/stt-bench.ts",
@@ -24,7 +24,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "npm run typecheck && npm run format:check && npm test",
-    "release:prepare": "sh scripts/release-prepare.sh"
+    "release:prepare": "sh scripts/release-prepare.sh",
+    "pm2:apply": "pm2 delete all && pm2 start ecosystem.config.cjs && pm2 save"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
