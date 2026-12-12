@@ -64,6 +64,11 @@ answer is read aloud sentence by sentence while it is still being written.
 The API streams it over a WebSocket together with the text, and a small web
 page served by the API plays it: ask in writing, listen to the answer.
 
+A native iPhone app asks aloud too, through the same socket. A red eye
+glows while it waits, and pulses with the speech while it answers. A question
+started in the app goes on when the screen locks: it is heard, answered and
+spoken with the phone in a pocket.
+
 ## Architecture
 
 ```mermaid
@@ -75,6 +80,7 @@ flowchart LR
   routes --> sessions["api/sessions.ts<br/>createSessionStore"]
   routes --> turn["turn.ts<br/>runTurn: one answer, spoken"]
   web["web/public<br/>(web client)"] -. "HTTP + voice socket" .-> routes
+  ios["ios/<br/>(iPhone app)"] -. "HTTP + voice socket" .-> routes
   sessions --> app
   app --> llm["llm/client.ts<br/>createLlm"]
   app --> wizsla["integrations/wizsla<br/>createWizslaClient"]
@@ -170,6 +176,26 @@ web/
     capture-worklet.js    hands the microphone's samples to the page
   test/                   its tests (Vitest, no browser)
   tsconfig.json           type checks the JavaScript through its JSDoc
+ios/
+  Bendeguz.xcodeproj      the iPhone app's project (Xcode, no generator)
+  Signing.xcconfig        signing settings; your team in Signing.local.xcconfig
+  Bendeguz/               the app: SwiftUI, thin
+    BendeguzApp.swift     the app, and which screen it shows
+    Audio/VoiceAudio.swift  the microphone, the speech and its loudness
+    Conversation/         the red eye, the buttons, the conversation's text
+    Settings/             the server's address, the token in the Keychain
+    Assets.xcassets       the app icon
+  BendeguzKit/            a Swift package: what the app does, tested on a Mac
+    Sources/BendeguzKit/
+      VoiceProtocol.swift the voice socket's messages, typed
+      ServerAPI.swift     sessions and tickets over HTTP
+      VoiceChannel.swift  the voice socket; a new session when one expires
+      Conversation.swift  one question at a time: listen, ask, answer, stop
+      Speech.swift        PCM in, loudness, the 30-second cap
+      SpeechConverter.swift  the microphone at 16 kHz
+    Tests/                its tests (Swift Testing, fakes for socket and audio)
+  Tools/
+    render-app-icon.swift draws the app icon
 personas/
   bendeguz.md             the default persona: the system prompt for every model
   proxima.md              another persona, chosen with PERSONA=proxima
@@ -465,6 +491,31 @@ on, resumes the audio a locked screen suspended, opens a fresh socket when
 the page comes back into view, and if a stop goes unanswered for three
 seconds, it gives up the connection rather than waiting for a dead one.
 
+**A native iPhone app, for the locked screen.** Safari takes the microphone
+away when the screen locks, and asks for it again afterwards. An app with the
+audio background mode keeps its audio session: a question begun in the
+foreground is still recorded, answered and spoken after the screen locks, and
+the microphone is allowed once, for good. To stay alive while the server
+thinks, the app plays silence from the moment a question starts until its
+answer ends; the microphone runs on an engine of its own, only while a
+question is spoken, so iOS shows its dot only then. Nothing listens with the
+app in the background: a question can only start in it. At the end of a
+turn, the output fades out over a tenth of a second before it stops, as
+stopping it at once clicked in the speaker. The app speaks the same protocol
+as the web client and needs no change on the server.
+
+**The app's logic in a package, the screens thin.** What the app does is in
+BendeguzKit, a Swift package with no UI: the protocol's messages, the HTTP
+calls, the socket, and the conversation itself, a state machine of phases
+(ready, listening, thinking, speaking) that the screens only show. The socket
+and the audio are protocols, so `swift test` drives whole turns on a Mac,
+without a simulator, a phone or a server: a spoken question, a new question
+cutting into an answer, an expired session, a lost connection, a phone call.
+One of them caught a race: the cancel of an answer could reach the server
+after the next question's start, which the server would have refused; every
+message now goes out through one queue, in order. The token lives in the
+Keychain, on this device only, never in a backup.
+
 **Answers on stdout, traces on stderr.** Tool calls are traced in grey on
 stderr, and after every answer how long it took until the first text and until
 the end, and how much the model thought before, so models can be compared by
@@ -706,6 +757,35 @@ the token. On macOS the command is part of the Tailscale app
 tailscale serve --https=443 off
 ```
 
+**iPhone app.** It needs a Mac with Xcode 26 and an iPhone on iOS 26, and
+the server reachable from the phone, as above. No paid developer account is
+needed for your own phone:
+
+1. In Xcode, Settings → Accounts, add your Apple ID; that makes a free
+   personal team.
+2. Copy the signing settings, and write your team's ID in the copy (Xcode
+   shows it under the account). Git ignores the copy.
+
+   ```bash
+   cp ios/Signing.local.xcconfig.example ios/Signing.local.xcconfig
+   ```
+
+   If Xcode says the bundle id is taken, set another there.
+
+3. On the iPhone, turn on Developer Mode (Settings → Privacy & Security), and
+   restart it.
+4. Open `ios/Bendeguz.xcodeproj`, choose the phone as the destination, and
+   run it (⌘R). The first time, trust the developer on the phone: Settings →
+   General → VPN & Device Management.
+5. In the app, set the server's `https://<machine>.<tailnet>.ts.net` address
+   and the API token.
+
+Hold the big button while asking, or tap the small one to start and again to
+stop; the square stops an answer. With a free personal team the app stops
+opening after 7 days: run it from Xcode again. A paid developer account makes
+that a year. [Testing the voice by hand](docs/voice-manual-testing.md) has
+the app's checks too.
+
 **Another persona.** Add `personas/<name>.md` (lowercase letters, digits and
 hyphens), and choose it with `PERSONA=<name>`, in `.env` or for one run:
 
@@ -723,6 +803,19 @@ npm run format       # format everything with Prettier
 
 The tests use [Vitest](https://vitest.dev) and need no network, model or API
 key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
+
+The iPhone app's package is tested on a Mac, with Xcode installed:
+
+```bash
+cd ios/BendeguzKit && swift test
+```
+
+The app icon is drawn by a script; after changing it, from the repository's
+root:
+
+```bash
+swift ios/Tools/render-app-icon.swift ios/Bendeguz/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+```
 
 **Releases.** Work goes to `develop`; every pull request merged from it into
 `main` is a release. Before opening one, bump the version on `develop`
@@ -757,6 +850,9 @@ and publishes the GitHub release with the description as its notes.
   capitalised abbreviation ("Dr. Kovács") still ends a sentence: it is read
   with a pause. Piper reads units letter by letter: "°C" as "fok cé", "km/h"
   as "kilométer per há".
+- The iPhone app is built from Xcode, not distributed: with a free Apple ID
+  it has to be run again every 7 days. CI does not run its tests yet, as
+  that needs a macOS runner. It has no typed questions.
 - It is for a single user: the API has one token and no rate limit. The
   token and the localhost-only default are what protect it. The web client
   keeps the token for one tab, so a phone asks for it in every new tab.

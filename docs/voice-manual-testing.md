@@ -1,9 +1,11 @@
 # Testing the voice by hand
 
 The automated tests cover the voice socket with a real server but a scripted
-model and a fake speech engine (`src/api/voice.test.ts`), and the web client's
-audio player without a browser (`web/test/audio.test.ts`). These steps try
-the real thing: a model, a speech engine, a browser and your ears. Every
+model and a fake speech engine (`src/api/voice.test.ts`), the web client's
+audio player without a browser (`web/test/audio.test.ts`), and the iPhone
+app's conversation with a fake socket and fake audio (`swift test` in
+`ios/BendeguzKit`). These steps try the real thing: a model, a speech engine,
+a browser, a phone and your ears. Every
 answered turn is archived in `data/<persona>.db`.
 
 You need `API_TOKEN` and `TTS_ENGINE` in `.env` (see the README). With
@@ -102,6 +104,34 @@ Set up Tailscale as in the README ("From a phone"), open the server's
 | Holding on a phone | Hold "Beszélj" for a few seconds                          | No text selection or menu comes up, the page does not scroll                        |
 | The first press    | Reload the page, then hold "Beszélj" at once              | It records; if not, "Tartsd nyomva…" and the second press does                      |
 | Silent switch      | With the silent switch on, ask aloud                      | The answer is still spoken                                                          |
+
+## The iPhone app
+
+Install it as in the README ("iPhone app"), with the server reachable through
+Tailscale, `TTS_ENGINE` and `STT_ENGINE` set.
+
+| Check              | How                                                                | Expected                                                                                      |
+| ------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| First start        | Open the app the first time                                        | The settings: the server's address and the token                                              |
+| Wrong token        | Save a wrong token, then ask                                       | "Hibás token: írd be újra a beállításokban."                                                  |
+| The microphone     | Ask aloud the first time                                           | iOS asks for the microphone once; never again, not after a locked screen either               |
+| Refused            | Refuse it, then ask                                                | "A mikrofont a Beállítások › Bendegúz alatt engedélyezheted."                                 |
+| At rest            | Look at the eye                                                    | A faint red glow, breathing slowly; "KÉSZENLÉT"                                               |
+| Holding            | Hold the big button, ask "Hány óra van most?", let go              | "FIGYELEK" and a turning ring while held; what was heard, then the answer, written and spoken |
+| Toggle             | Tap the small button, ask, tap it again                            | The button turns red while it listens; the same answer                                        |
+| The eye speaks     | Watch the eye during an answer                                     | It pulses with the speech, and dims in its pauses                                             |
+| A tap              | Tap the big button                                                 | "Nem hallottam kérdést."; the model is not asked                                              |
+| Stop               | Ask for a long story, press the square while it speaks             | Silence at once; the next question works                                                      |
+| A new question     | Ask again aloud while the last answer still speaks                 | The old speech stops, the new answer starts                                                   |
+| Locked, listening  | Tap the small button, start asking, lock the phone, finish, unlock | Still listening after the lock; tapping the button again sends it, and the answer comes       |
+| Locked, answering  | Ask for a long story, lock the phone while it speaks               | The answer is spoken to its end with the screen locked                                        |
+| The end of a turn  | Listen to the speaker as an answer ends                            | No click or noise                                                                             |
+| Server restart     | Restart the server, then ask                                       | "Az előző beszélgetés lejárt, újat kezdtem.", then the answer                                 |
+| Server down        | Stop the server, then ask                                          | "A szerver nem érhető el.", and the app works once the server is back                         |
+| A phone call       | Call the phone while it answers                                    | The speech stops, "A hangot elvette egy hívás vagy egy másik app."                            |
+| Restart the app    | Close the app in the app switcher, open it again                   | No settings asked for: the address and the token were kept                                    |
+| A new conversation | In the settings, tap "Új beszélgetés", ask what was said before    | It does not know: the server forgot the conversation, not the facts                           |
+| Silent switch      | With the silent switch on, ask aloud                               | The answer is still spoken                                                                    |
 
 ## The socket without a client
 
