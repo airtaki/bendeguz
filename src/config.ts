@@ -67,7 +67,7 @@ const envSchema = z
     OPENAI_API_KEY: optional(z.string().optional()),
     LOCAL_LLM_URL: optional(url.default(defaultOllamaUrl)),
     LLM_THINKING: optional(
-      z.enum(["on", "off"], { error: 'must be "on" or "off"' }).default("on"),
+      z.enum(["on", "off"], { error: 'must be "on" or "off"' }).default("off"),
     ),
     WIZSLA_URL: optional(url.optional()),
     WIZSLA_API_KEY: optional(z.string().optional()),

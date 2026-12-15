@@ -5,7 +5,7 @@
 #
 #   ollama pull gemma4:31b-mxfp8
 #   ollama create bendeguz-gemma4-31b-mxfp8 -f ollama/gemma4-31b-mxfp8.Modelfile
-#   LLM_MODEL=bendeguz-gemma4-31b-mxfp8 and LLM_THINKING=off in .env
+#   LLM_MODEL=bendeguz-gemma4-31b-mxfp8 in .env, with LLM_THINKING left off
 #
 # Why this one: of the local models tried, it writes the best Hungarian.
 # Mixture-of-experts models (Gemma 4 26B, Qwen 4 35B-A3B), with only a few
@@ -37,4 +37,4 @@ PARAMETER min_p 0.05
 PARAMETER num_ctx 32768
 
 # Thinking: Ollama lets this build think before it answers, which costs up to
-# a minute before the first word; LLM_THINKING=off turns it off.
+# a minute before the first word; LLM_THINKING=off, the default, turns it off.

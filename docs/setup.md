@@ -48,8 +48,10 @@ commands and the `.env` settings it wants. Mixture-of-experts models, with only
 a few billion parameters at work per token, were tried too and were weaker in
 Hungarian.
 
-A local model thinks before it answers. Set `LLM_THINKING=off` in `.env` to have
-it answer at once, at the price of weaker tool calls on some models.
+A local model answers without thinking first, so that it answers in reasonable
+time on modest hardware too. Set `LLM_THINKING=on` in `.env` to let it think
+before it answers: some models make better tool calls that way, but the first
+word may take a minute, or much longer on a slower machine.
 
 Any other Ollama model works too, with the same persona: set `LLM_MODEL` in
 `.env`, or add a Modelfile for it under `ollama/`.
