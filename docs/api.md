@@ -122,3 +122,6 @@ token. On macOS the command is part of the Tailscale app
 ```bash
 tailscale serve --https=443 off
 ```
+
+The same address works in the [iPhone app](iphone.md), which keeps answering
+with the screen locked.

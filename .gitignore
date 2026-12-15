@@ -3,6 +3,10 @@ dist/
 .env
 .DS_Store
 .vscode/
+xcuserdata/
+ios/Signing.local.xcconfig
+.build/
+.swiftpm/
 data/
 # Release notes are drafted here, then go into the pull request: never committed.
 RELEASE_NOTES.md

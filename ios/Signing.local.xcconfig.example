@@ -1,0 +1,8 @@
+// Your Apple team: Xcode → Settings → Accounts → your Apple ID → the team's
+// ID (ten letters and digits). A free personal team is enough for your own
+// iPhone.
+DEVELOPMENT_TEAM = ABCDE12345
+
+// Bundle ids are unique across all of Apple: if Xcode says this one is
+// taken, pick another under a domain or name of your own.
+PRODUCT_BUNDLE_IDENTIFIER = dev.bendeguz.app

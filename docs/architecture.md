@@ -15,6 +15,7 @@ flowchart LR
   routes --> sessions["api/sessions.ts<br/>createSessionStore"]
   routes --> turn["turn.ts<br/>runTurn: one answer, spoken"]
   web["web/public<br/>(web client)"] -. "HTTP + voice socket" .-> routes
+  ios["ios/<br/>(iPhone app)"] -. "HTTP + voice socket" .-> routes
   sessions --> app
   app --> llm["llm/client.ts<br/>createLlm"]
   app --> wizsla["integrations/wizsla<br/>createWizslaClient"]
@@ -112,6 +113,26 @@ web/
     capture-worklet.js    hands the microphone's samples to the page
   test/                   its tests (Vitest, no browser)
   tsconfig.json           type checks the JavaScript through its JSDoc
+ios/
+  Bendeguz.xcodeproj      the iPhone app's project (Xcode, no generator)
+  Signing.xcconfig        signing settings; your team in Signing.local.xcconfig
+  Bendeguz/               the app: SwiftUI, thin
+    BendeguzApp.swift     the app, and which screen it shows
+    Audio/VoiceAudio.swift  the microphone, the speech and its loudness
+    Conversation/         the red eye, the buttons, the conversation's text
+    Settings/             the server's address, the token in the Keychain
+    Assets.xcassets       the app icon
+  BendeguzKit/            a Swift package: what the app does, tested on a Mac
+    Sources/BendeguzKit/
+      VoiceProtocol.swift the voice socket's messages, typed
+      ServerAPI.swift     sessions and tickets over HTTP
+      VoiceChannel.swift  the voice socket; a new session when one expires
+      Conversation.swift  one question at a time: listen, ask, answer, stop
+      Speech.swift        PCM in, loudness, the 30-second cap
+      SpeechConverter.swift  the microphone at 16 kHz
+    Tests/                its tests (Swift Testing, fakes for socket and audio)
+  Tools/
+    render-app-icon.swift draws the app icon
 personas/
   bendeguz.md             the default persona: the system prompt for every model
   proxima.md              another persona, chosen with PERSONA=proxima

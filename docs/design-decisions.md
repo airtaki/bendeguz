@@ -31,6 +31,9 @@ Why Bendegúz is built the way it is. How the parts fit together is in
   - [Spoken questions: push-to-talk on the same socket](#spoken-questions-push-to-talk-on-the-same-socket)
   - [A web client without a build](#a-web-client-without-a-build)
   - [The phone through Tailscale](#the-phone-through-tailscale)
+- [The iPhone app](#the-iphone-app)
+  - [A native iPhone app, for the locked screen](#a-native-iphone-app-for-the-locked-screen)
+  - [The app's logic in a package, the screens thin](#the-apps-logic-in-a-package-the-screens-thin)
 - [Code and operations](#code-and-operations)
   - [A composition root instead of globals](#a-composition-root-instead-of-globals)
   - [Configuration fails fast and completely](#configuration-fails-fast-and-completely)
@@ -321,6 +324,35 @@ even with the silent switch on, resumes the audio a locked screen suspended,
 opens a fresh socket when the page comes back into view, and if a stop goes
 unanswered for three seconds, it gives up the connection rather than waiting for
 a dead one.
+
+## The iPhone app
+
+### A native iPhone app, for the locked screen
+
+Safari takes the microphone away when the screen locks, and asks for it again
+afterwards. An app with the audio background mode keeps its audio session: a
+question begun in the foreground is still recorded, answered and spoken after
+the screen locks, and the microphone is allowed once, for good. To stay alive
+while the server thinks, the app plays silence from the moment a question starts
+until its answer ends; the microphone runs on an engine of its own, only while a
+question is spoken, so iOS shows its dot only then. Nothing listens with the app
+in the background: a question can only start in it. At the end of a turn, the
+output fades out over a tenth of a second before it stops, as stopping it at
+once clicked in the speaker. The app speaks the same protocol as the web client
+and needs no change on the server.
+
+### The app's logic in a package, the screens thin
+
+What the app does is in BendeguzKit, a Swift package with no UI: the protocol's
+messages, the HTTP calls, the socket, and the conversation itself, a state
+machine of phases (ready, listening, thinking, speaking) that the screens only
+show. The socket and the audio are protocols, so `swift test` drives whole turns
+on a Mac, without a simulator, a phone or a server: a spoken question, a new
+question cutting into an answer, an expired session, a lost connection, a phone
+call. One of them caught a race: the cancel of an answer could reach the server
+after the next question's start, which the server would have refused; every
+message now goes out through one queue, in order. The token lives in the
+Keychain, on this device only, never in a backup.
 
 ## Code and operations
 

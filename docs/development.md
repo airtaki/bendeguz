@@ -17,6 +17,19 @@ npm run format       # format everything with Prettier
 The tests use [Vitest](https://vitest.dev) and need no network, model or API
 key. CI runs `npm run typecheck`, `format:check` and `test` on every push.
 
+The iPhone app's package is tested on a Mac, with Xcode installed:
+
+```bash
+cd ios/BendeguzKit && swift test
+```
+
+The app icon is drawn by a script; after changing it, from the repository's
+root:
+
+```bash
+swift ios/Tools/render-app-icon.swift ios/Bendeguz/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+```
+
 ## Releases
 
 Work goes to `develop`; every pull request merged from it into `main` is a

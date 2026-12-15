@@ -1,0 +1,8 @@
+// Signing differs per developer, so it stays out of the project file. Copy
+// Signing.local.xcconfig.example to Signing.local.xcconfig (git ignores it)
+// and put your own team and a bundle id of your own in it.
+
+DEVELOPMENT_TEAM =
+PRODUCT_BUNDLE_IDENTIFIER = dev.bendeguz.app
+
+#include? "Signing.local.xcconfig"

@@ -99,6 +99,11 @@ read aloud sentence by sentence while it is still being written. The API streams
 it over a WebSocket together with the text, and a small web page served by the
 API plays it: ask in writing, listen to the answer.
 
+A native iPhone app asks aloud too, through the same socket. A red eye glows
+while it waits, and pulses with the speech while it answers. A question started
+in the app goes on when the screen locks: it is heard, answered and spoken with
+the phone in a pocket.
+
 ## Optional features
 
 Each is switched on in `.env`; without its settings, Bendegúz runs without it.
@@ -113,6 +118,7 @@ Each is switched on in `.env`; without its settings, Bendegúz runs without it.
 | API and web client | an `API_TOKEN`                                               | [API and web client](docs/api.md)                          |
 | From a phone       | [Tailscale](https://tailscale.com)                           | [API and web client](docs/api.md#from-a-phone)             |
 | Another persona    | a Markdown file in `personas/`                               | [Setup](docs/setup.md#personas)                            |
+| iPhone app         | a Mac with Xcode 26, an iPhone on iOS 26, Tailscale          | [iPhone app](docs/iphone.md)                               |
 | Running for good   | [PM2](https://pm2.keymetrics.io)                             | [Development](docs/development.md#running-it-as-a-service) |
 
 ## Commands
@@ -139,6 +145,7 @@ Each is switched on in `.env`; without its settings, Bendegúz runs without it.
 - [Architecture](docs/architecture.md): the components, the source tree, the
   agent loop
 - [Design decisions](docs/design-decisions.md): why it is built the way it is
+- [iPhone app](docs/iphone.md): installing it on your own phone, using it
 - [Development](docs/development.md): tests, releases, running it as a service
 - Testing by hand: [the API](docs/api-manual-testing.md) and
   [the voice](docs/voice-manual-testing.md)
@@ -160,6 +167,9 @@ Each is switched on in `.env`; without its settings, Bendegúz runs without it.
   set in `.env`, not by the persona. A period after a capitalised abbreviation
   ("Dr. Kovács") still ends a sentence: it is read with a pause. Piper reads
   units letter by letter: "°C" as "fok cé", "km/h" as "kilométer per há".
+- The iPhone app is built from Xcode, not distributed: with a free Apple ID it
+  has to be run again every 7 days. CI does not run its tests yet, as that needs
+  a macOS runner. It has no typed questions.
 - It is for a single user: the API has one token and no rate limit. The token
   and the localhost-only default are what protect it. The web client keeps the
   token for one tab, so a phone asks for it in every new tab.
