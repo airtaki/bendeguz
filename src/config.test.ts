@@ -36,7 +36,7 @@ describe("loadConfig", () => {
         provider: "ollama",
         baseUrl: "http://localhost:11434/v1",
         model: "bendeguz-qwen",
-        thinking: true,
+        thinking: false,
       },
       wizsla: { baseUrl: "https://wizsla.test", apiKey: "wk" },
     });
@@ -133,11 +133,11 @@ describe("loadConfig", () => {
     );
   });
 
-  it("turns a local model's thinking off when told to", () => {
-    const env = { LLM_THINKING: "off" };
+  it("lets a local model think when told to", () => {
+    const env = { LLM_THINKING: "on" };
     expect(loadConfig({ env, envFile: noFile }).llm).toMatchObject({
       provider: "ollama",
-      thinking: false,
+      thinking: true,
     });
   });
 

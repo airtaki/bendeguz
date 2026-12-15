@@ -74,9 +74,9 @@ SDK would end it quietly. A local model's thinking is not shown, but it stays in
 the history until the turn is over: without it, Qwen tends to write its answer
 after a tool call into its thinking, and the answer comes out empty. Then it is
 dropped, as Gemma's and Qwen's model cards ask, and so that it does not fill the
-history. Thinking can also be turned off with `LLM_THINKING=off`, which Ollama
-takes as `reasoning_effort: "none"`: a large local model may think for a minute
-before its first word, which no streaming can hide.
+history. Thinking is off unless `LLM_THINKING=on`: off, Ollama gets
+`reasoning_effort: "none"`. A large local model may think for a minute before
+its first word, and on weaker hardware far longer, which no streaming can hide.
 
 ### Guarding the OpenAI account
 

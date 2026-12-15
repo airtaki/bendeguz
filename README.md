@@ -176,5 +176,5 @@ Each is switched on in `.env`; without its settings, Bendegúz runs without it.
 
 ## License
 
-Unlicensed: all rights reserved. The code is public to read, not licensed for
-reuse.
+[MIT](LICENSE) © airtaki. Use it, change it and share it freely; keep the
+copyright notice and the license text with every copy.
