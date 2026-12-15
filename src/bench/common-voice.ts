@@ -32,7 +32,7 @@ export async function findCommonVoice(
   }
   if (!newest) {
     throw new Error(
-      `No Common Voice corpus in ${dataDir}: unpack its archive there, so that cv-corpus-…/${language}/test.tsv exists (see the README).`,
+      `No Common Voice corpus in ${dataDir}: unpack its archive there, so that cv-corpus-…/${language}/test.tsv exists (see docs/voice.md).`,
     );
   }
   return newest;

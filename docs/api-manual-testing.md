@@ -5,7 +5,7 @@ The automated tests cover the API without a model or a network
 the persona's own memory. Every answered turn is archived in
 `data/<persona>.db`, just as on the command line.
 
-You need `API_TOKEN` in `.env` (see the README), `curl`, and `jq` to read the
+You need `API_TOKEN` in `.env` (see [Starting the server](api.md#starting-the-server)), `curl`, and `jq` to read the
 session id.
 
 ## Start

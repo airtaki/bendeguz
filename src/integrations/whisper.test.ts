@@ -99,7 +99,7 @@ describe("whisperServerArgs", () => {
 describe("requireModel", () => {
   it("says to download a model that is not there", async () => {
     await expect(requireModel("no-such-model")).rejects.toThrow(
-      "No data/models/whisper/ggml-no-such-model.bin: download it first (see the README).",
+      "No data/models/whisper/ggml-no-such-model.bin: download it first (see docs/voice.md).",
     );
   });
 });

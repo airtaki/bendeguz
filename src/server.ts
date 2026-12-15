@@ -1,6 +1,6 @@
 #!/usr/bin/env -S npx tsx
 
-// The HTTP API for other front ends (a phone, a web page): see README, "API".
+// The HTTP API for other front ends (a phone, a web page): see docs/api.md.
 
 import { upgradeWebSocket } from "@hono/node-server";
 import { fileURLToPath } from "node:url";

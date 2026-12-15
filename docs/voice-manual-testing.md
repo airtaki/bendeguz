@@ -6,7 +6,7 @@ audio player without a browser (`web/test/audio.test.ts`). These steps try
 the real thing: a model, a speech engine, a browser and your ears. Every
 answered turn is archived in `data/<persona>.db`.
 
-You need `API_TOKEN` and `TTS_ENGINE` in `.env` (see the README). With
+You need `API_TOKEN` and `TTS_ENGINE` in `.env` (see [Voice](voice.md)). With
 `TTS_ENGINE=piper`, Piper must be running.
 
 ## Start
@@ -87,7 +87,7 @@ it, there is none.
 
 ## From a phone
 
-Set up Tailscale as in the README ("From a phone"), open the server's
+Set up Tailscale as in [From a phone](api.md#from-a-phone), open the server's
 `https://<machine>.<tailnet>.ts.net` address on the phone and sign in.
 
 | Check              | How                                                       | Expected                                                                            |
