@@ -8,7 +8,7 @@ app's conversation with a fake socket and fake audio (`swift test` in
 a browser, a phone and your ears. Every
 answered turn is archived in `data/<persona>.db`.
 
-You need `API_TOKEN` and `TTS_ENGINE` in `.env` (see the README). With
+You need `API_TOKEN` and `TTS_ENGINE` in `.env` (see [Voice](voice.md)). With
 `TTS_ENGINE=piper`, Piper must be running.
 
 ## Start
@@ -89,7 +89,7 @@ it, there is none.
 
 ## From a phone
 
-Set up Tailscale as in the README ("From a phone"), open the server's
+Set up Tailscale as in [From a phone](api.md#from-a-phone), open the server's
 `https://<machine>.<tailnet>.ts.net` address on the phone and sign in.
 
 | Check              | How                                                       | Expected                                                                            |
@@ -107,7 +107,7 @@ Set up Tailscale as in the README ("From a phone"), open the server's
 
 ## The iPhone app
 
-Install it as in the README ("iPhone app"), with the server reachable through
+Install it as in [iPhone app](iphone.md), with the server reachable through
 Tailscale, `TTS_ENGINE` and `STT_ENGINE` set.
 
 | Check              | How                                                                | Expected                                                                                      |

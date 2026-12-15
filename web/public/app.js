@@ -1,7 +1,7 @@
 // @ts-check
 
 // The web client: talks to the API's voice socket on this origin, shows the
-// conversation and plays the speech. See the README, "Voice socket".
+// conversation and plays the speech. See docs/api.md, "Voice socket".
 
 import { createSpeechPlayer } from "./audio.js";
 import { speechRate, startRecording } from "./recorder.js";

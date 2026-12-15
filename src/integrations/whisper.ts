@@ -63,7 +63,7 @@ export function createWhisperStt({ baseUrl }: WhisperConfig): SttEngine {
   };
 }
 
-/** Where the models are downloaded (see the README). */
+/** Where the models are downloaded (see docs/voice.md). */
 export const whisperModels = "data/models/whisper";
 /** Where `npm run whisper` listens; next to Piper's 8788. */
 export const defaultWhisperPort = 8789;
@@ -97,7 +97,7 @@ export function whisperServerArgs({
 export async function requireModel(model: string): Promise<void> {
   const file = `${whisperModels}/ggml-${model}.bin`;
   await access(file).catch(() => {
-    throw new Error(`No ${file}: download it first (see the README).`);
+    throw new Error(`No ${file}: download it first (see docs/voice.md).`);
   });
 }
 
