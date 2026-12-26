@@ -4,6 +4,7 @@ import { z } from "zod";
 import { defaultElevenLabsModel } from "./integrations/elevenlabs";
 import { defaultElevenLabsSttModel } from "./integrations/elevenlabs-stt";
 import { defaultWhisperPort } from "./integrations/whisper";
+import type { LedgerConfig } from "./integrations/ledger";
 import type { TavilyConfig } from "./integrations/tavily";
 import type { WizslaConfig } from "./integrations/wizsla/client";
 import { providers, type LlmConfig } from "./llm/client";
@@ -29,6 +30,8 @@ export type Config = {
   wizsla?: WizslaConfig;
   /** Missing when Tavily is not configured: web search is then left out. */
   tavily?: TavilyConfig;
+  /** Missing when LEDGER_URL is not set: club finances are then left out. */
+  ledger?: LedgerConfig;
   /** Missing when API_TOKEN is not set: only the command line can run then. */
   server?: ServerConfig;
   /** Missing when TTS_ENGINE is not set: answers are then text only. */
@@ -72,6 +75,14 @@ const envSchema = z
     WIZSLA_URL: optional(url.optional()),
     WIZSLA_API_KEY: optional(z.string().optional()),
     TAVILY_API_KEY: optional(z.string().optional()),
+    LEDGER_URL: optional(
+      z
+        .url({
+          protocol: /^postgres(ql)?$/,
+          error: "must be a postgres:// URL",
+        })
+        .optional(),
+    ),
     TTS_ENGINE: optional(
       z
         .enum(ttsEngines, { error: `must be one of: ${ttsEngines.join(", ")}` })
@@ -211,6 +222,8 @@ export function loadConfig({
 
   const tavily = e.TAVILY_API_KEY ? { apiKey: e.TAVILY_API_KEY } : undefined;
 
+  const ledger = e.LEDGER_URL ? { url: e.LEDGER_URL } : undefined;
+
   const server = e.API_TOKEN
     ? {
         host: e.API_HOST,
@@ -248,6 +261,7 @@ export function loadConfig({
     llm,
     ...(wizsla && { wizsla }),
     ...(tavily && { tavily }),
+    ...(ledger && { ledger }),
     ...(server && { server }),
     ...(tts && { tts }),
     ...(stt && { stt }),

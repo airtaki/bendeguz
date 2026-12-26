@@ -2,7 +2,8 @@
 
 The [quick start](../README.md#quick-start) gets a conversation going with a
 local model. This page covers the rest: [the models](#models),
-[lights](#lights), [web search](#web-search), [personas](#personas) and
+[lights](#lights), [web search](#web-search),
+[club finances](#club-finances), [personas](#personas) and
 [everyday use](#everyday-use). Speech is in [Voice](voice.md); the HTTP API, the
 web client and the phone are in [API and web client](api.md).
 
@@ -73,6 +74,21 @@ settings the light tool is simply not offered to the model.
 Set `TAVILY_API_KEY` to a [Tavily](https://app.tavily.com) key; the free plan is
 plenty for personal use. Without it the model has no `web_search` tool. The
 search query leaves the house: Tavily receives it.
+
+## Club finances
+
+Set `LEDGER_URL` to the PostgreSQL database of the club's ledger, e.g.
+`postgres://ai_reader@localhost:5432/club`. Without it the model has no
+`club_finances` and `club_report` tools. The database is a project of its own;
+Bendegúz reads only its `ai` schema: the views `campaigns`,
+`membership_fee_stats`, `jersey_orders`, `member_growth`, `account_balances`,
+`yearly_summary` and `data_status`, and the function `summarize`. Use a role that
+can read that schema and nothing else, never a superuser.
+
+With a cloud model, the results leave the house: OpenAI receives the figures and
+the names of those who paid or were paid, members included. A cloud voice
+receives the answers it reads aloud. To keep them at home, use a local model
+with Piper.
 
 ## Personas
 

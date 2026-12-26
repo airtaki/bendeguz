@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Config } from "./config";
+import { createLedgerClient } from "./integrations/ledger";
 import { createTavilyClient } from "./integrations/tavily";
 import { createWizslaClient } from "./integrations/wizsla/client";
 import { trace } from "./libs/log.lib";
@@ -53,13 +54,15 @@ export function createApp(
   if (!wizsla) trace("Wizsla is not configured: light control is off.");
   const tavily = config.tavily && createTavilyClient(config.tavily);
   if (!tavily) trace("Tavily is not configured: web search is off.");
+  const ledger = config.ledger && createLedgerClient(config.ledger);
+  if (!ledger) trace("The ledger is not configured: club finances are off.");
 
   const facts = createFactStore(db);
   const archive = createConversationArchive(db);
   const llm =
     overrides.llm ??
     createLlm(config.llm, { safetyIdentifier: installationId(db) });
-  const tools = createTools({ facts, archive, tavily, wizsla });
+  const tools = createTools({ facts, archive, ledger, tavily, wizsla });
   const tts = config.tts && createTts(config.tts);
   const stt = config.stt && createStt(config.stt);
 
@@ -77,6 +80,9 @@ export function createApp(
       }),
       conversation: archive.startConversation(),
     }),
-    close: () => db.close(),
+    close() {
+      db.close();
+      ledger?.close().catch((e: Error) => trace(`Ledger: ${e.message}`));
+    },
   };
 }

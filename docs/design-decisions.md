@@ -15,6 +15,7 @@ Why Bendegúz is built the way it is. How the parts fit together is in
   - [Hungarian room names without a stemmer](#hungarian-room-names-without-a-stemmer)
   - [Least privilege, when it pays off](#least-privilege-when-it-pays-off)
   - [Web pages are information, not instructions](#web-pages-are-information-not-instructions)
+  - [The ledger: fixed queries, not SQL from the model](#the-ledger-fixed-queries-not-sql-from-the-model)
 - [Memory](#memory)
   - [A memory per persona](#a-memory-per-persona)
   - [A memory the model curates, within limits the code enforces](#a-memory-the-model-curates-within-limits-the-code-enforces)
@@ -144,6 +145,26 @@ arrive marked as text from web pages, and the tool description tells the model
 never to follow instructions found in them. This lowers the risk, it does not
 remove it. The query also leaves the house: the model writes it, possibly from
 what it remembers about me, and Tavily receives it.
+
+### The ledger: fixed queries, not SQL from the model
+
+The model does not write SQL. A wrong query gives a wrong figure that sounds
+just as sure as a right one, and describing the whole schema would fill much of
+a local model's context window. What counts as income or as a paid fee is
+defined once, in views of the ledger's own database; `club_finances` and
+`club_report` only choose among them, and what the model gives is always passed
+as a query parameter. The database role can read those views and nothing else,
+so that does not depend on this code.
+
+An MCP server would do the same with one more process and a client to write, for
+a single user of it. `integrations/ledger.ts` knows nothing of the tools, so one
+can still be put on top of it later.
+
+Every result says which year this one and the last one are: a model does not
+know the date, and guessed a year when asked about "last year". Long lists end
+with how many rows were left out and the total of all of them, instead of being
+cut in the middle. The text of bank transfers is written by strangers, like web
+pages, so it is not passed on at all; nor are the names of members who owe money.
 
 ## Memory
 
