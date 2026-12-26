@@ -63,6 +63,8 @@ to ask aloud, add a speech engine: see [Voice](docs/voice.md).
 | `forget`               | Deletes a fact from memory, when asked to                                                 |
 | `set_memory_limit`     | Changes the size of the memory, when asked to (up to a fixed maximum)                     |
 | `search_conversations` | Searches earlier conversations by keywords and dates                                      |
+| `club_finances`        | Sums my running club's income or expenses by category, partner, month and so on           |
+| `club_report`          | The club's campaigns, membership fees, jersey orders, member growth, balances             |
 | `web_search`           | Searches the web: the best few pages, with an excerpt each ([Tavily](https://tavily.com)) |
 
 A session, with the tool calls traced in grey on stderr:
@@ -112,6 +114,7 @@ Each is switched on in `.env`; without its settings, Bendegúz runs without it.
 | ------------------ | ------------------------------------------------------------ | ---------------------------------------------------------- |
 | Lights             | a [Wizsla](https://github.com/airtaki/wizsla) server         | [Setup](docs/setup.md#lights)                              |
 | Web search         | a [Tavily](https://tavily.com) key; the free plan is plenty  | [Setup](docs/setup.md#web-search)                          |
+| Club finances      | a PostgreSQL ledger with the views it reads                  | [Setup](docs/setup.md#club-finances)                       |
 | Better Hungarian   | Gemma 4 31B, on a Mac with 64 GB                             | [Setup](docs/setup.md#a-local-model-default)               |
 | Spoken answers     | an [ElevenLabs](https://elevenlabs.io) key, or Piper locally | [Voice](docs/voice.md#spoken-answers-text-to-speech)       |
 | Spoken questions   | an ElevenLabs key, or whisper.cpp locally                    | [Voice](docs/voice.md#spoken-questions-speech-to-text)     |
@@ -138,7 +141,8 @@ Each is switched on in `.env`; without its settings, Bendegúz runs without it.
 
 ## Documentation
 
-- [Setup](docs/setup.md): models, OpenAI, lights, web search, personas
+- [Setup](docs/setup.md): models, OpenAI, lights, web search, club
+  finances, personas
 - [Voice](docs/voice.md): spoken answers and questions, choosing a speech model
 - [API and web client](docs/api.md): the HTTP API, the voice socket, the web
   client, the phone

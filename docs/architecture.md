@@ -20,18 +20,21 @@ flowchart LR
   app --> llm["llm/client.ts<br/>createLlm"]
   app --> wizsla["integrations/wizsla<br/>createWizslaClient"]
   app --> tavily["integrations/tavily<br/>createTavilyClient"]
+  app --> ledger["integrations/ledger<br/>createLedgerClient"]
   app --> tts["voice/tts.ts<br/>createTts"]
   app --> tools["tools/index.ts<br/>createTools"]
   app --> agent["llm/agent.ts<br/>createAgent"]
   app --> memory["memory/<br/>facts, conversation archive"]
   tools --> wizsla
   tools --> tavily
+  tools --> ledger
   tools --> memory
   agent --> llm
   agent --> exec["tools/define.ts<br/>executeTool"]
   llm --> providers[("OpenAI / Ollama<br/>OpenAI-compatible API")]
   wizsla --> api[("Wizsla REST API")]
   tavily --> search[("Tavily search API")]
+  ledger --> books[("PostgreSQL<br/>the club's ledger")]
   speak["speak.ts<br/>(one spoken answer)"] --> app
   speak --> turn
   turn --> speech["voice/speech.ts<br/>createSpeech"]
@@ -81,6 +84,7 @@ src/
   integrations/
     open-meteo.ts         geocoding and current weather
     tavily.ts             web search
+    ledger.ts             the running club's ledger, a PostgreSQL database
     elevenlabs.ts         streaming text-to-speech over a WebSocket
     piper.ts              local text-to-speech, a request per sentence
     whisper.ts            local speech-to-text: whisper.cpp's server, started and called

@@ -112,6 +112,23 @@ describe("loadConfig", () => {
     });
   });
 
+  it("configures the ledger when its URL is set", () => {
+    const env = { LEDGER_URL: "postgres://reader@localhost:5432/club" };
+    expect(loadConfig({ env, envFile: noFile }).ledger).toEqual({
+      url: "postgres://reader@localhost:5432/club",
+    });
+    expect(loadConfig({ env: {}, envFile: noFile })).not.toHaveProperty(
+      "ledger",
+    );
+  });
+
+  it("accepts only a PostgreSQL URL for the ledger", () => {
+    const env = { LEDGER_URL: "https://localhost/club" };
+    expect(errorOf({ env, envFile: noFile })).toBe(
+      "✖ must be a postgres:// URL\n  → at LEDGER_URL",
+    );
+  });
+
   it("leaves Tavily out when it is not configured", () => {
     expect(loadConfig({ env: {}, envFile: noFile })).not.toHaveProperty(
       "tavily",
